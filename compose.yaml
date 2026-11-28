@@ -1,0 +1,14 @@
+services:
+  frame-studio:
+    build: .
+    shm_size: 1gb
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - outputs:/app/outputs
+    restart: unless-stopped
+
+volumes:
+  outputs:

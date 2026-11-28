@@ -1,0 +1,109 @@
+/* Frame Studio runtime styles. Fonts are bundled locally (SIL OFL 1.1). */
+@font-face { font-family: "Inter"; src: url("fonts/inter-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
+@font-face { font-family: "Space Grotesk"; src: url("fonts/space-grotesk-latin-wght-normal.woff2") format("woff2"); font-weight: 300 700; font-display: block; }
+@font-face { font-family: "Fraunces"; src: url("fonts/fraunces-latin-full-normal.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
+
+:root {
+  --fr-bg-1: #070b16; --fr-bg-2: #13213b; --fr-bg-3: #1d3557;
+  --fr-ink: #f4f1ea; --fr-muted: #9aa7bd; --fr-line: rgba(244, 241, 234, .16);
+  --fr-surface: rgba(255, 255, 255, .06); --fr-surface-strong: rgba(255, 255, 255, .11);
+  --fr-accent: #ffc857; --fr-accent-2: #4ecdc4; --fr-accent-3: #ff6b6b;
+  --fr-glow: rgba(255, 200, 87, .45); --fr-shadow: rgba(0, 0, 0, .45);
+  --fr-orb-1: rgba(78, 205, 196, .22); --fr-orb-2: rgba(255, 200, 87, .16); --fr-orb-3: rgba(120, 110, 255, .18);
+  --fr-caption-ink: #ffffff; --fr-caption-dim: rgba(255, 255, 255, .42);
+  --fr-caption-scrim: rgba(4, 7, 14, .78); --fr-caption-shadow: 0 2px 18px rgba(0, 0, 0, .55);
+  --fr-font: "Inter", system-ui, sans-serif;
+  --fr-display: "Space Grotesk", "Inter", sans-serif;
+  --fr-serif: "Fraunces", Georgia, serif;
+}
+
+* { box-sizing: border-box; }
+html, body { width: 1080px; height: 1920px; margin: 0; overflow: hidden; background: var(--fr-bg-1); }
+body { font-family: var(--fr-font); color: var(--fr-ink); -webkit-font-smoothing: antialiased; }
+
+/* Stage: background → lens(world) → foreground → grain → vignette. The pipeline adds captions above. */
+#fr-stage { position: fixed; inset: 0; overflow: hidden; isolation: isolate; }
+#fr-stage > * { position: absolute; inset: 0; pointer-events: none; }
+.fr-bg-base { background:
+  radial-gradient(120% 70% at 50% 38%, var(--fr-bg-3) 0%, transparent 62%),
+  linear-gradient(180deg, var(--fr-bg-2) 0%, var(--fr-bg-1) 78%); }
+.fr-depth { transform-origin: 540px 960px; }
+.fr-orb { position: absolute; border-radius: 50%; filter: blur(60px); }
+.fr-dust { position: absolute; border-radius: 50%; background: var(--fr-ink); }
+.fr-bokeh { position: absolute; border-radius: 50%; filter: blur(26px); background: var(--fr-ink); }
+.fr-lens { overflow: hidden; }
+.fr-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+.fr-thread { position: absolute; overflow: visible; }
+.fr-scene { position: absolute; width: 1080px; height: 1920px; transform-origin: 50% 50%; }
+.fr-board { position: absolute; inset: 0; }
+.fr-board > svg.fr-svg { position: absolute; inset: 0; width: 1080px; height: 1920px; overflow: visible; }
+.fr-safe { position: absolute; left: 60px; top: 470px; width: 960px; height: 910px; }
+.fr-overlay { z-index: 4; }
+.fr-grain { opacity: .07; mix-blend-mode: overlay; z-index: 5; }
+.fr-vignette { z-index: 6; background: radial-gradient(130% 85% at 50% 48%, transparent 52%, rgba(0, 0, 0, .55) 100%); }
+
+/* Typography */
+.fr-display { font-family: var(--fr-display); font-weight: 700; letter-spacing: -.025em; line-height: .98; }
+.fr-serif { font-family: var(--fr-serif); font-weight: 600; letter-spacing: -.02em; line-height: 1.02; font-variation-settings: "opsz" 144, "SOFT" 50; }
+.fr-label { font-family: var(--fr-font); font-weight: 650; font-size: 26px; letter-spacing: .16em; text-transform: uppercase; color: var(--fr-muted); }
+.fr-body { font-family: var(--fr-font); font-weight: 500; font-size: 34px; line-height: 1.3; color: var(--fr-muted); }
+.fr-number { font-family: var(--fr-display); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.04em; line-height: 1; }
+.fr-accent { color: var(--fr-accent); }
+.fr-accent-2 { color: var(--fr-accent-2); }
+.fr-accent-3 { color: var(--fr-accent-3); }
+
+/* Components */
+.fr-card { position: absolute; border-radius: 36px; background: linear-gradient(160deg, var(--fr-surface-strong), var(--fr-surface));
+  border: 2px solid var(--fr-line); box-shadow: 0 40px 80px -30px var(--fr-shadow), 0 2px 0 rgba(255, 255, 255, .06) inset; }
+.fr-pill { display: inline-flex; align-items: center; gap: 14px; padding: 14px 28px; border-radius: 999px;
+  background: var(--fr-surface-strong); border: 2px solid var(--fr-line); font-weight: 650; font-size: 30px; }
+.fr-dot { display: inline-block; width: 18px; height: 18px; border-radius: 50%; background: var(--fr-accent); box-shadow: 0 0 24px var(--fr-glow); }
+.fr-glow { filter: drop-shadow(0 0 28px var(--fr-glow)); }
+.fr-ring { position: absolute; border-radius: 50%; border: 3px solid var(--fr-line); }
+.fr-mask { display: inline-block; overflow: hidden; vertical-align: top; padding-bottom: .08em; }
+.fr-mask > span { display: inline-block; }
+.gb { transform-box: fill-box; transform-origin: 50% 50%; }
+.gb-bottom { transform-box: fill-box; transform-origin: 50% 100%; }
+.fr-center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+
+/* Themes */
+[data-fr-theme="paper"] {
+  --fr-bg-1: #efe8da; --fr-bg-2: #f6f1e7; --fr-bg-3: #fffaf0;
+  --fr-ink: #1d1a16; --fr-muted: #6b6257; --fr-line: rgba(29, 26, 22, .16);
+  --fr-surface: rgba(255, 255, 255, .55); --fr-surface-strong: rgba(255, 255, 255, .85);
+  --fr-accent: #e4572e; --fr-accent-2: #2a6f97; --fr-accent-3: #f2a541;
+  --fr-glow: rgba(228, 87, 46, .25); --fr-shadow: rgba(60, 40, 20, .25);
+  --fr-orb-1: rgba(242, 165, 65, .20); --fr-orb-2: rgba(42, 111, 151, .12); --fr-orb-3: rgba(228, 87, 46, .10);
+  --fr-caption-ink: #1d1a16; --fr-caption-dim: rgba(29, 26, 22, .38);
+  --fr-caption-scrim: rgba(246, 241, 231, .92); --fr-caption-shadow: none;
+}
+[data-fr-theme="paper"] .fr-vignette { background: radial-gradient(130% 85% at 50% 48%, transparent 55%, rgba(90, 60, 30, .22) 100%); }
+[data-fr-theme="paper"] .fr-grain { opacity: .1; mix-blend-mode: multiply; }
+[data-fr-theme="ember"] {
+  --fr-bg-1: #120806; --fr-bg-2: #2a110c; --fr-bg-3: #4a1d12;
+  --fr-ink: #fff1e6; --fr-muted: #c9a99a; --fr-line: rgba(255, 241, 230, .16);
+  --fr-accent: #ff8c42; --fr-accent-2: #ffd166; --fr-accent-3: #ef476f;
+  --fr-glow: rgba(255, 140, 66, .5);
+  --fr-orb-1: rgba(255, 140, 66, .22); --fr-orb-2: rgba(239, 71, 111, .16); --fr-orb-3: rgba(255, 209, 102, .12);
+}
+[data-fr-theme="ocean"] {
+  --fr-bg-1: #03141a; --fr-bg-2: #06303a; --fr-bg-3: #0b4f5c;
+  --fr-ink: #e9fbff; --fr-muted: #8fbac4; --fr-line: rgba(233, 251, 255, .16);
+  --fr-accent: #5ef2d6; --fr-accent-2: #ffb86b; --fr-accent-3: #ff6f91;
+  --fr-glow: rgba(94, 242, 214, .45);
+  --fr-orb-1: rgba(94, 242, 214, .18); --fr-orb-2: rgba(80, 140, 255, .18); --fr-orb-3: rgba(255, 184, 107, .10);
+}
+[data-fr-theme="forest"] {
+  --fr-bg-1: #06110b; --fr-bg-2: #0e2416; --fr-bg-3: #1b3d26;
+  --fr-ink: #f0f7ea; --fr-muted: #9db59f; --fr-line: rgba(240, 247, 234, .15);
+  --fr-accent: #c5f25e; --fr-accent-2: #ffd166; --fr-accent-3: #7bdff2;
+  --fr-glow: rgba(197, 242, 94, .4);
+  --fr-orb-1: rgba(197, 242, 94, .14); --fr-orb-2: rgba(123, 223, 242, .14); --fr-orb-3: rgba(255, 209, 102, .10);
+}
+[data-fr-theme="mono"] {
+  --fr-bg-1: #0a0a0b; --fr-bg-2: #161618; --fr-bg-3: #26262a;
+  --fr-ink: #f5f5f4; --fr-muted: #a1a1aa; --fr-line: rgba(245, 245, 244, .14);
+  --fr-accent: #4d7cff; --fr-accent-2: #f5f5f4; --fr-accent-3: #ff4d6d;
+  --fr-glow: rgba(77, 124, 255, .5);
+  --fr-orb-1: rgba(77, 124, 255, .18); --fr-orb-2: rgba(255, 255, 255, .06); --fr-orb-3: rgba(255, 77, 109, .08);
+}

@@ -1,0 +1,10 @@
+.DS_Store
+.git
+.env
+.venv
+__pycache__
+outputs
+portrait_renderer.py
+timings.json
+voice.wav
+tests

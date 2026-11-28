@@ -1,0 +1,20 @@
+{
+  "boundaries": [
+    0.0,
+    5.844,
+    14.112,
+    19.764,
+    22.848,
+    31.092,
+    40.74
+  ],
+  "duration": 41.54,
+  "segments": [
+    "What if every part of you was replaced, and you were still you? This is the Ship of Theseus.",
+    "Ancient Athens kept a hero's ship as a monument. Whenever a plank rotted, they swapped it for a new one. One plank at a time.",
+    "Years pass. Plank after plank. Until not one original piece is left.",
+    "So... is it still the same ship?",
+    "Now, plot twist. Someone collects every old plank, and builds the ship again. Two ships. Which one is the real one?",
+    "Maybe identity isn't about the parts. Maybe it's the story that holds them together. Your body keeps renewing itself, too. So... are you still you?"
+  ]
+}

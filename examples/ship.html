@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1080, initial-scale=1">
+<title>Ship of Theseus — Frame Studio runtime example</title>
+<link rel="stylesheet" href="runtime/frame-runtime.css">
+<script src="runtime/anime.umd.min.js"></script>
+<script src="runtime/frame-runtime.js"></script>
+<style>
+  :root { --old: #8a6a4a; --old-dark: #5b4330; --new: #e8b064; --new-dark: #a8722e; }
+  .gb { transform-box: fill-box; transform-origin: 50% 50%; }
+  .gb-bottom { transform-box: fill-box; transform-origin: 50% 100%; }
+  .chip { position: absolute; left: 0; right: 0; margin: 0 auto; width: max-content; white-space: nowrap; }
+  .big-q { position: absolute; font-size: 360px; color: var(--fr-accent); text-shadow: 0 0 60px var(--fr-glow); }
+  .stat { position: absolute; text-align: center; width: 440px; }
+  .stat .fr-number { font-size: 150px; }
+  .stat .fr-label { margin-top: 14px; }
+  .tag { position: absolute; font-family: var(--fr-display); font-weight: 700; font-size: 64px; width: 120px; height: 120px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; border: 3px solid var(--fr-line); background: var(--fr-surface-strong); }
+</style>
+</head>
+<body>
+<script>
+(() => {
+  const { svg } = FR;
+  const HULL = 'M-330 0 L330 0 L250 120 Q0 175 -250 120 Z';
+
+  // A ship drawn as layered SVG with gradients; planks are separate shapes so they can be swapped.
+  function ship(parent, { x = 540, y = 930, scale = 1, planks = 10, tone = 'old', id = 'a' } = {}) {
+    const defs = svg('defs', {}, parent);
+    const hullGrad = svg('linearGradient', { id: `hull-${id}`, x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+    svg('stop', { offset: '0', 'stop-color': tone === 'old' ? '#9c7a56' : '#f0c07a' }, hullGrad);
+    svg('stop', { offset: '1', 'stop-color': tone === 'old' ? '#4f3a29' : '#9a6526' }, hullGrad);
+    const sailGrad = svg('linearGradient', { id: `sail-${id}`, x1: 0, y1: 0, x2: 1, y2: 1 }, defs);
+    svg('stop', { offset: '0', 'stop-color': '#fbf3e4' }, sailGrad);
+    svg('stop', { offset: '1', 'stop-color': '#cdbb9c' }, sailGrad);
+    const bob = svg('g', { transform: `translate(${x} ${y}) scale(${scale})` }, parent);
+    const body = svg('g', {}, bob);
+    svg('ellipse', { cx: 0, cy: 150, rx: 360, ry: 26, fill: 'rgba(0,0,0,.35)' }, body);
+    const mast = svg('rect', { x: -9, y: -470, width: 18, height: 480, rx: 6, fill: '#2b211b' }, body);
+    const sails = svg('g', { class: 'gb-bottom' }, body);
+    svg('path', { d: 'M14 -440 Q170 -300 250 -40 L14 -40 Z', fill: `url(#sail-${id})` }, sails);
+    svg('path', { d: 'M-14 -380 Q-140 -260 -200 -40 L-14 -40 Z', fill: `url(#sail-${id})`, opacity: .9 }, sails);
+    const flag = svg('path', { d: 'M9 -470 L90 -448 L9 -426 Z', fill: 'var(--fr-accent-3)' }, body);
+    svg('path', { d: HULL, fill: `url(#hull-${id})`, stroke: '#2b211b', 'stroke-width': 6 }, body);
+    const plankGroup = svg('g', {}, body);
+    const list = [];
+    const w = 560 / planks;
+    for (let i = 0; i < planks; i++) {
+      const px = -280 + i * w, inset = Math.abs(i + .5 - planks / 2) * 7;
+      list.push(svg('rect', { x: px + 3, y: 22 + inset * .4, width: w - 6, height: 78 - inset, rx: 6,
+        fill: tone === 'old' ? 'var(--old)' : 'var(--new)', stroke: tone === 'old' ? 'var(--old-dark)' : 'var(--new-dark)', 'stroke-width': 3 }, plankGroup));
+    }
+    return { bob, body, sails, planks: list, mast, flag, x, y, scale };
+  }
+  const rock = (s, k, seed = 0) => s.every(t => {
+    const a = Math.sin(t / 1300 + seed) * 2.2, dy = Math.sin(t / 900 + seed) * 10;
+    k.bob.setAttribute('transform', `translate(${k.x} ${k.y + dy}) rotate(${a.toFixed(2)}) scale(${k.scale})`);
+  });
+  function sea(s, y = 1080, color = 'rgba(120,170,200,') {
+    const waves = [0, 1, 2].map(i => svg('path', { fill: 'none', stroke: `${color}${.45 - i * .12})`, 'stroke-width': 5 - i, 'stroke-linecap': 'round' }, s.svg));
+    s.every(t => waves.forEach((w, i) => {
+      let d = '';
+      for (let x = -500; x <= 1580; x += 40) {
+        const yy = y + i * 60 + Math.sin(x / (150 + i * 40) + t / (900 + i * 300)) * (14 - i * 3);
+        d += (d ? ' L' : 'M') + x + ' ' + yy.toFixed(1);
+      }
+      w.setAttribute('d', d);
+    }));
+    return waves;
+  }
+
+  const movie = FR.movie({ durationMs: 41540, theme: 'midnight', thread: true, seed: 11 });
+
+  // 1 — The ship on a moonlit sea.
+  movie.scene({
+    id: 'harbor', cue: 'title_1',
+    build(s) {
+      const moon = svg('circle', { cx: 820, cy: 560, r: 70, fill: '#f3e3bd', class: 'gb' }, s.svg);
+      svg('circle', { cx: 820, cy: 560, r: 150, fill: 'rgba(243,227,189,.08)' }, s.svg);
+      s.reveal(moon, 200, { from: 'scale', duration: 1600 });
+      const waves = sea(s, 1100);
+      s.draw(waves, 0, { duration: 1800 });
+      const k = ship(s.svg, { y: 960, scale: 1.05, id: 'harbor' });
+      rock(s, k);
+      s.reveal(k.body, 300, { from: 'up', distance: 260, duration: 1800, blur: false });
+      s.anim(k.sails, { scaleY: [0, 1], duration: 1400, ease: 'outBack(1.4)' }, 'replaced');
+      const chip = s.add('div', { class: 'fr-pill chip', style: 'top:1290px', html: '<span class="fr-dot"></span>A thought experiment · c. 75 AD' });
+      s.reveal(chip, 'Ship of Theseus', { from: 'up', distance: 40 });
+      s.pulse(k.planks, 'Ship of Theseus', { scale: 1.06 });
+    },
+  });
+
+  // 2 — Dive into the hull: a rotten plank is swapped for a new one.
+  movie.scene({
+    id: 'planks', cue: 'title_2', at: { inside: 'harbor', x: 540, y: 1012, scale: .2 },
+    build(s) {
+      const card = s.add('div', { class: 'fr-card', style: 'left:90px;top:560px;width:900px;height:760px' });
+      s.reveal(card, 300, { from: 'scale', scaleFrom: .9 });
+      const label = s.add('div', { class: 'fr-label', text: 'The hull, up close', style: 'position:absolute;left:150px;top:610px' });
+      s.reveal(label, 500, { from: 'left', distance: 40 });
+      const g = svg('g', {}, s.svg);
+      const rows = 5, cols = 3, pw = 250, ph = 100, ox = 165, oy = 690;
+      const cells = [];
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        const off = r % 2 ? 60 : 0;
+        const cell = svg('g', { class: 'gb' }, g);
+        svg('rect', { x: ox + c * (pw + 12) + off - 30, y: oy + r * (ph + 12), width: pw, height: ph, rx: 10, fill: 'var(--old)', stroke: 'var(--old-dark)', 'stroke-width': 4 }, cell);
+        for (let k = 0; k < 3; k++) svg('path', { d: `M${ox + c * (pw + 12) + off - 10} ${oy + r * (ph + 12) + 26 + k * 24} q60 -8 120 0 t100 0`, stroke: 'rgba(40,25,15,.35)', 'stroke-width': 3, fill: 'none' }, cell);
+        svg('circle', { cx: ox + c * (pw + 12) + off - 12, cy: oy + r * (ph + 12) + 50, r: 6, fill: '#3a2a1e' }, cell);
+        svg('circle', { cx: ox + c * (pw + 12) + off + pw - 48, cy: oy + r * (ph + 12) + 50, r: 6, fill: '#3a2a1e' }, cell);
+        cells.push({ cell, x: ox + c * (pw + 12) + off - 30, y: oy + r * (ph + 12) });
+      }
+      s.reveal(cells.map(c => c.cell), 400, { from: 'scale', scaleFrom: .8, stagger: 40, blur: false });
+      // The rotten plank, then its replacement.
+      const target = cells[7];
+      const rot = svg('rect', { x: target.x, y: target.y, width: pw, height: ph, rx: 10, fill: '#3f4a2c', opacity: 0 }, g);
+      const cracks = svg('path', { d: `M${target.x + 40} ${target.y + 20} l40 30 l-10 25 l50 10 M${target.x + 150} ${target.y + 70} l30 -30 l40 5`, stroke: '#1b1a12', 'stroke-width': 5, fill: 'none', 'stroke-linecap': 'round' }, g);
+      s.anim(rot, { opacity: [0, .85], duration: 900, ease: 'inOutSine' }, 'rotted');
+      s.draw(cracks, 'rotted', { duration: 900 });
+      s.exit([target.cell, rot, cracks], 'swapped', { to: 'down', distance: 380, duration: 800 });
+      const fresh = [];
+      const addFresh = (c, at) => {
+        const n = svg('rect', { x: c.x, y: c.y, width: pw, height: ph, rx: 10, fill: 'var(--new)', stroke: 'var(--new-dark)', 'stroke-width': 4, class: 'fr-glow' }, g);
+        s.anim(n, { translateX: [700, 0], opacity: [0, 1], duration: 1000, ease: 'outExpo' }, at);
+        fresh.push(n);
+      };
+      addFresh(target, s.word('new one', 300) - s.start);
+      addFresh(cells[2], s.word('One plank', 0) - s.start + 100);
+      addFresh(cells[12], s.word('a time', 0) - s.start);
+      const chip = s.add('div', { class: 'fr-pill chip', style: 'top:1220px', html: '<span class="fr-dot"></span>Old wood out · new wood in' });
+      s.reveal(chip, 'swapped', { from: 'up', distance: 30 });
+    },
+  });
+
+  // 3 — Years pass: every plank is replaced; original parts count down to zero.
+  movie.scene({
+    id: 'years', cue: 'title_3', at: { x: 1500, y: 1180 }, transition: { type: 'zoom', ms: 1600 },
+    build(s) {
+      sea(s, 1040);
+      const k = ship(s.svg, { y: 900, scale: .82, planks: 12, id: 'years' });
+      rock(s, k, 1.3);
+      const fresh = k.planks.map(p => {
+        const n = svg('rect', { x: p.getAttribute('x'), y: p.getAttribute('y'), width: p.getAttribute('width'), height: p.getAttribute('height'), rx: 6, fill: 'var(--new)', stroke: 'var(--new-dark)', 'stroke-width': 3, opacity: 0 }, p.parentNode);
+        return n;
+      });
+      const stepMs = (s.duration - 1500) / fresh.length;
+      fresh.forEach((n, i) => s.anim(n, { opacity: [0, 1], duration: 350, ease: 'outCubic' }, 300 + i * stepMs));
+      const left = s.add('div', { class: 'stat', style: 'left:60px;top:1150px', html: '<div class="fr-number fr-accent" id="yr">0</div><div class="fr-label">Years at sea</div>' });
+      const right = s.add('div', { class: 'stat', style: 'left:580px;top:1150px', html: '<div class="fr-number" id="orig">100%</div><div class="fr-label">Original wood</div>' });
+      s.reveal([left, right], 200, { from: 'up', stagger: 120 });
+      s.count('#yr', 0, 40, 300, { duration: s.duration - 1200, ease: 'linear' });
+      s.count('#orig', 100, 0, 300, { duration: s.duration - 1200, ease: 'linear', suffix: '%' });
+    },
+  });
+
+  // 4 — Is it the same ship? Original outline vs. rebuilt ship.
+  movie.scene({
+    id: 'same', cue: 'title_4', at: { dx: 0, dy: 2300 }, transition: { type: 'glide', ms: 1100 },
+    shots: [{ at: 'same ship', zoom: 1.08, ms: 1600 }],
+    build(s) {
+      const ghostWrap = svg('g', {}, s.svg);  // animated wrapper; the inner group keeps its SVG transform
+      const ghost = svg('g', { transform: 'translate(300 960) scale(.5)', opacity: .9 }, ghostWrap);
+      svg('path', { d: HULL, fill: 'none', stroke: 'var(--old)', 'stroke-width': 8, 'stroke-dasharray': '18 14' }, ghost);
+      svg('path', { d: 'M14 -440 Q170 -300 250 -40 L14 -40 Z', fill: 'none', stroke: 'var(--old)', 'stroke-width': 6, 'stroke-dasharray': '14 12' }, ghost);
+      svg('line', { x1: 0, y1: -470, x2: 0, y2: 0, stroke: 'var(--old)', 'stroke-width': 8, 'stroke-dasharray': '14 12' }, ghost);
+      const k = ship(s.svg, { x: 790, y: 960, scale: .5, tone: 'new', id: 'same' });
+      rock(s, k, 2);
+      s.reveal(ghostWrap, 100, { from: 'left', distance: 120 });
+      s.reveal(k.body, 250, { from: 'right', distance: 120 });
+      const lab1 = s.add('div', { class: 'fr-label', text: 'Then', style: 'position:absolute;left:230px;top:1100px' });
+      const lab2 = s.add('div', { class: 'fr-label fr-accent', text: 'Now', style: 'position:absolute;left:740px;top:1100px' });
+      s.reveal([lab1, lab2], 400, { from: 'up', distance: 30 });
+      const q = s.add('div', { class: 'big-q fr-serif', text: '=?', style: 'left:390px;top:560px;font-size:200px' });
+      s.reveal(q, 'same', { from: 'pop' });
+    },
+  });
+
+  // 5 — Someone rebuilds the old planks into a second ship. Which is real?
+  movie.scene({
+    id: 'twins', cue: 'title_5', at: { dx: 1500, dy: -300 }, transition: { type: 'glide', ms: 1400 },
+    build(s) {
+      sea(s, 1080);
+      const a = ship(s.svg, { x: 290, y: 940, scale: .46, tone: 'new', id: 'tw-a' });
+      rock(s, a, 3);
+      s.reveal(a.body, 100, { from: 'left', distance: 160 });
+      const b = ship(s.svg, { x: 790, y: 940, scale: .46, tone: 'old', id: 'tw-b' });
+      rock(s, b, 4.2);
+      s.anim([b.mast, b.sails, b.flag], { opacity: [0, 1], duration: 900 }, 'builds');
+      s.anim(b.body.querySelector('path:nth-of-type(4)'), { opacity: [0, 1], duration: 900 }, 'builds');
+      // Old planks fly in from a scattered pile and assemble the second hull.
+      const R = s.rng;
+      b.planks.forEach((p, i) => s.anim(p, {
+        translateX: [R.range(-500, 300), 0], translateY: [R.range(300, 520), 0], rotate: [R.range(-90, 90), 0], opacity: [0, 1],
+        duration: 1300, ease: 'outExpo' }, s.word('collects', 0) - s.start + i * 110));
+      const ta = s.add('div', { class: 'tag', text: 'A', style: 'left:230px;top:1150px' });
+      const tb = s.add('div', { class: 'tag', text: 'B', style: 'left:730px;top:1150px' });
+      s.reveal([ta, tb], 'Two ships', { from: 'pop', stagger: 160 });
+      const q = s.add('div', { class: 'big-q fr-serif', text: '?', style: 'left:470px;top:520px;font-size:240px' });
+      s.reveal(q, 'real one', { from: 'pop' });
+      s.pulse([ta, tb], 'Which one', { scale: 1.18 });
+    },
+  });
+
+  // 6 — Turn the question on the viewer: a body made of renewing cells.
+  movie.scene({
+    id: 'you', cue: 'title_6', at: { dx: 1400, dy: 900 }, transition: { type: 'zoom', ms: 1700 },
+    shots: [{ at: 'renewing', zoom: 1.12, y: 900, ms: 2200 }, { at: 'still you', zoom: .96, ms: 1600 }],
+    build(s) {
+      const R = s.rng;
+      const rings = [0, 1, 2].map(i => s.add('div', { class: 'fr-ring', style: `left:${540 - 220 - i * 90}px;top:${930 - 220 - i * 90}px;width:${440 + i * 180}px;height:${440 + i * 180}px` }));
+      s.reveal(rings, 0, { from: 'scale', stagger: 140, duration: 1400 });
+      // Head + shoulders silhouette sampled as a field of dots ("cells").
+      const inside = (x, y) => ((x - 540) ** 2 + (y - 760) ** 2 < 120 ** 2) || (y > 900 && y < 1280 && Math.abs(x - 540) < 120 + (y - 900) * .75 && ((x - 540) ** 2 / 330 ** 2 + (y - 1300) ** 2 / 400 ** 2) < 1);
+      const cells = [];
+      for (let y = 630; y < 1290; y += 26) for (let x = 200; x < 880; x += 26) {
+        if (!inside(x, y)) continue;
+        cells.push(svg('circle', { cx: x + R.range(-4, 4), cy: y + R.range(-4, 4), r: 8, fill: 'var(--old)', class: 'gb' }, s.svg));
+      }
+      s.reveal(cells, 300, { from: 'pop', stagger: 3, duration: 700 });
+      // Cells renew in a random order while the narration talks about renewal.
+      const order = cells.map((c, i) => [R(), c]).sort((p, q) => p[0] - q[0]).map(p => p[1]);
+      const start = s.word('renewing', 2000) - s.start - 1200;
+      order.forEach((c, i) => s.anim(c, { fill: ['#8a6a4a', '#e8b064'], scale: [1, 1.35, 1], duration: 500, ease: 'inOutSine' }, start + i * (2600 / order.length)));
+      const story = s.add('div', { class: 'fr-pill chip', style: 'top:1330px', html: '<span class="fr-dot"></span>Same story, new parts' });
+      s.reveal(story, 'story', { from: 'up', distance: 30 });
+      const q = s.add('div', { class: 'big-q fr-serif', text: '?', style: 'left:760px;top:440px;font-size:220px' });
+      s.reveal(q, 'still you', { from: 'pop' });
+      s.exit(rings, s.end - s.start - 900, { to: 'scale', scaleTo: 1.4, duration: 900 });
+    },
+  });
+
+  window.animation = movie.animation;
+})();
+</script>
+</body>
+</html>

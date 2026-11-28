@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "video": {
+    "duration_ms": 41540,
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "cues": [
+    {"id": "title_1", "track": "top", "start_ms": 0, "end_ms": 5730, "text": "THE SHIP OF THESEUS"},
+    {"id": "line_1a", "track": "bottom", "start_ms": 0, "end_ms": 2250, "text": "What if every part of you was replaced,"},
+    {"id": "line_1b", "track": "bottom", "start_ms": 2250, "end_ms": 3650, "text": "and you were still you?"},
+    {"id": "line_1c", "track": "bottom", "start_ms": 3650, "end_ms": 5500, "text": "This is the Ship of Theseus."},
+    {"id": "title_2", "track": "top", "start_ms": 5730, "end_ms": 14830, "text": "ONE PLANK AT A TIME"},
+    {"id": "line_2a", "track": "bottom", "start_ms": 5730, "end_ms": 8330, "text": "Ancient Athens kept a hero's ship"},
+    {"id": "line_2b", "track": "bottom", "start_ms": 8330, "end_ms": 9630, "text": "as a monument."},
+    {"id": "line_2c", "track": "bottom", "start_ms": 9630, "end_ms": 11180, "text": "Whenever a plank rotted,"},
+    {"id": "line_2d", "track": "bottom", "start_ms": 11180, "end_ms": 13080, "text": "they swapped it for a new one."},
+    {"id": "line_2e", "track": "bottom", "start_ms": 13080, "end_ms": 14780, "text": "One plank at a time."},
+    {"id": "title_3", "track": "top", "start_ms": 14830, "end_ms": 20180, "text": "NOT ONE ORIGINAL PIECE"},
+    {"id": "line_3a", "track": "bottom", "start_ms": 14830, "end_ms": 17530, "text": "Years pass. Plank after plank."},
+    {"id": "line_3b", "track": "bottom", "start_ms": 17530, "end_ms": 20080, "text": "Until not one original piece is left."},
+    {"id": "title_4", "track": "top", "start_ms": 20180, "end_ms": 22680, "text": "IS IT THE SAME SHIP?"},
+    {"id": "line_4", "track": "bottom", "start_ms": 20180, "end_ms": 22630, "text": "So... is it still the same ship?"},
+    {"id": "title_5", "track": "top", "start_ms": 22680, "end_ms": 31350, "text": "TWO SHIPS. WHICH IS REAL?"},
+    {"id": "line_5a", "track": "bottom", "start_ms": 22680, "end_ms": 24430, "text": "Now, plot twist."},
+    {"id": "line_5b", "track": "bottom", "start_ms": 24430, "end_ms": 26780, "text": "Someone collects every old plank,"},
+    {"id": "line_5c", "track": "bottom", "start_ms": 26780, "end_ms": 29680, "text": "and builds the ship again. Two ships."},
+    {"id": "line_5d", "track": "bottom", "start_ms": 29680, "end_ms": 31350, "text": "Which one is the real one?"},
+    {"id": "title_6", "track": "top", "start_ms": 31350, "end_ms": 41540, "text": "ARE YOU STILL YOU?"},
+    {"id": "line_6a", "track": "bottom", "start_ms": 31350, "end_ms": 33840, "text": "Maybe identity isn't about the parts."},
+    {"id": "line_6b", "track": "bottom", "start_ms": 33840, "end_ms": 36830, "text": "Maybe it's the story that holds them together."},
+    {"id": "line_6c", "track": "bottom", "start_ms": 36830, "end_ms": 39620, "text": "Your body keeps renewing itself, too."},
+    {"id": "line_6d", "track": "bottom", "start_ms": 39620, "end_ms": 41520, "text": "So... are you still you?"}
+  ]
+}

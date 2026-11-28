@@ -1,0 +1,19 @@
+/* Pipeline caption overlay. Injected by the renderer and the preview; colors follow the animation theme. */
+@font-face { font-family: "FS Caption"; src: url("fonts/inter-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
+@font-face { font-family: "FS Headline"; src: url("fonts/space-grotesk-latin-wght-normal.woff2") format("woff2"); font-weight: 300 700; font-display: block; }
+
+#pipeline-overlay-root { position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; }
+#pipeline-overlay-root .scrim { position: absolute; left: 0; right: 0; }
+#pipeline-overlay-root .scrim-top { top: 0; height: 520px; background: linear-gradient(180deg, var(--fr-caption-scrim, rgba(4, 7, 14, .78)) 0%, transparent 100%); opacity: .75; }
+#pipeline-overlay-root .scrim-bottom { top: 1330px; height: 590px; background: linear-gradient(0deg, var(--fr-caption-scrim, rgba(4, 7, 14, .78)) 35%, transparent 100%); }
+.pipeline-band { position: absolute; left: 80px; width: 920px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fr-caption-ink, #fff); text-shadow: var(--fr-caption-shadow, 0 2px 18px rgba(0, 0, 0, .55)); }
+#pipeline-top { top: 120px; height: 310px; font-family: var(--fr-headline-font, "FS Headline", "Space Grotesk", Arial, sans-serif); font-weight: 700; font-size: 56px; line-height: 1.08; letter-spacing: -.01em; text-transform: var(--fr-headline-case, uppercase); }
+#pipeline-bottom { top: 1450px; height: 280px; font-family: var(--fr-caption-font, "FS Caption", Inter, Arial, sans-serif); font-weight: var(--fr-caption-weight, 750); font-size: 44px; line-height: 1.22; }
+.pipeline-band .text { display: block; max-width: 920px; }
+.pipeline-band .kicker { display: block; height: 8px; width: 72px; margin: 0 auto 26px; border-radius: 8px; background: var(--fr-accent, #ffc857); box-shadow: 0 0 24px var(--fr-glow, rgba(255, 200, 87, .45)); }
+.pipeline-band .w { display: inline-block; }
+#pipeline-top .m { display: inline-block; overflow: hidden; vertical-align: top; padding-bottom: .06em; }
+#pipeline-top .m > .w { display: inline-block; }
+#pipeline-bottom .w.next { color: var(--fr-caption-dim, rgba(255, 255, 255, .42)); }
+#pipeline-bottom .w.now { color: var(--fr-accent, #ffc857); }

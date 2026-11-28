@@ -1,0 +1,26 @@
+@video duration=41.540 width=1080 height=1920 fps=30
+@cue id=title_1 track=top start=0.000 end=5.730 | THE SHIP OF THESEUS
+@cue id=line_1a track=bottom start=0.000 end=2.250 | What if every part of you was replaced,
+@cue id=line_1b track=bottom start=2.250 end=3.650 | and you were still you?
+@cue id=line_1c track=bottom start=3.650 end=5.500 | This is the Ship of Theseus.
+@cue id=title_2 track=top start=5.730 end=14.830 | ONE PLANK AT A TIME
+@cue id=line_2a track=bottom start=5.730 end=8.330 | Ancient Athens kept a hero's ship
+@cue id=line_2b track=bottom start=8.330 end=9.630 | as a monument.
+@cue id=line_2c track=bottom start=9.630 end=11.180 | Whenever a plank rotted,
+@cue id=line_2d track=bottom start=11.180 end=13.080 | they swapped it for a new one.
+@cue id=line_2e track=bottom start=13.080 end=14.780 | One plank at a time.
+@cue id=title_3 track=top start=14.830 end=20.180 | NOT ONE ORIGINAL PIECE
+@cue id=line_3a track=bottom start=14.830 end=17.530 | Years pass. Plank after plank.
+@cue id=line_3b track=bottom start=17.530 end=20.080 | Until not one original piece is left.
+@cue id=title_4 track=top start=20.180 end=22.680 | IS IT THE SAME SHIP?
+@cue id=line_4 track=bottom start=20.180 end=22.630 | So... is it still the same ship?
+@cue id=title_5 track=top start=22.680 end=31.350 | TWO SHIPS. WHICH IS REAL?
+@cue id=line_5a track=bottom start=22.680 end=24.430 | Now, plot twist.
+@cue id=line_5b track=bottom start=24.430 end=26.780 | Someone collects every old plank,
+@cue id=line_5c track=bottom start=26.780 end=29.680 | and builds the ship again. Two ships.
+@cue id=line_5d track=bottom start=29.680 end=31.350 | Which one is the real one?
+@cue id=title_6 track=top start=31.350 end=41.540 | ARE YOU STILL YOU?
+@cue id=line_6a track=bottom start=31.350 end=33.840 | Maybe identity isn't about the parts.
+@cue id=line_6b track=bottom start=33.840 end=36.830 | Maybe it's the story that holds them together.
+@cue id=line_6c track=bottom start=36.830 end=39.620 | Your body keeps renewing itself, too.
+@cue id=line_6d track=bottom start=39.620 end=41.520 | So... are you still you?
