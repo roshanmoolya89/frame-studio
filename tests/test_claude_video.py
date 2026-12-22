@@ -11,6 +11,7 @@ from pipeline.timeline import parse_json
 from tools import claude_video
 
 EXAMPLE = Path(__file__).resolve().parent.parent / 'examples' / 'noise-cancelling'
+STORY = EXAMPLE.parent / 'zeus-and-aegina'
 
 
 class ClaudeVideoTests(unittest.TestCase):
@@ -19,7 +20,7 @@ class ClaudeVideoTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.outputs = Path(temporary.name)
 
-    def draft(self, validate=None):
+    def draft(self, validate=None, folder=EXAMPLE, mode='plan'):
         def record(timeline, voice, job_dir, **options):
             return timeline
 
@@ -27,11 +28,11 @@ class ClaudeVideoTests(unittest.TestCase):
             (job_dir / 'report.json').write_text('{"valid": true}')
             return None, None, {}
 
-        environment = {'GEMINI_API_KEY': 'test-key', 'TTS_ENGINE': 'gemini'}
+        environment = {'GEMINI_API_KEY': 'test-key', 'TTS_ENGINE': 'gemini', 'GENERATION_MODE': mode}
         with patch.dict(os.environ, environment), \
                 patch('pipeline.narration.create_narration', side_effect=record) as narration, \
                 patch('pipeline.service.validate_job', side_effect=validate or accept):
-            return claude_video.create_draft(EXAMPLE, self.outputs, 'gemini', 'Kore'), narration
+            return claude_video.create_draft(folder, self.outputs, 'gemini', 'Kore'), narration
 
     def test_example_builds_a_valid_timeline_and_inlines_scene_code(self):
         title, timeline, plan = claude_video.load_project(EXAMPLE)
@@ -61,6 +62,41 @@ class ClaudeVideoTests(unittest.TestCase):
         self.assertEqual(job['status'], 'failed')
         self.assertIn('broken scene', job['error'])
         narration.assert_called_once()
+
+    def test_story_uses_the_same_checks_as_the_app(self):
+        _, timeline, plan = claude_video.load_project(STORY)
+        self.assertEqual(claude_video.check_plan(plan, timeline)[2], [])
+        job, _ = self.draft(folder=STORY, mode='freeform')
+        self.assertEqual(job['status'], 'complete', job['error'])
+        generation = job['result']['generation']
+        self.assertEqual((generation['provider'], generation['video_format']), ('Claude', 'story'))
+        self.assertEqual(generation['vision_review']['staging_problems'], [])
+        self.assertIn('FR.story(PLAN', job['result']['html'])
+
+    def test_crowded_story_is_reported_to_the_author(self):
+        _, timeline, plan = claude_video.load_project(STORY)
+        plan['shots'][1].update(location='corinth', framing='wide', beats=[])
+        plan['cast'][1]['hair'] = 'crown'
+        problems = ' '.join(claude_video.check_plan(plan, timeline)[2])
+        for text in ('repeats the wide view', 'nothing visibly happens', 'both wear a crown'):
+            self.assertIn(text, problems)
+
+    def test_rules_are_the_ones_sent_to_gemini(self):
+        printed = claude_video.rules()
+        brief = generate.GenerationBrief('Sisyphus', '', '', 15, '', '', style='story')
+        timeline = json.dumps(claude_video.load_project(STORY)[1] | {'video': {'duration_ms': 15000, 'width': 1080, 'height': 1920, 'fps': 30}})
+        data = json.loads(timeline)
+        data['cues'] = [dict(c, end_ms=min(c['end_ms'], 15000)) for c in data['cues'] if c['start_ms'] < 14000]
+        stop = generate.GenerationError('stop', stage='test')
+        with patch('pipeline.generate._gemini_json', side_effect=[json.dumps(data), stop]) as calls, \
+                patch.dict(os.environ, {'GENERATION_MODE': 'plan'}), self.assertRaises(generate.GenerationError):
+            generate.generate_video_inputs(brief, 'gemini-test', 'test-provider-key')
+        self.assertEqual(calls.call_count, 2)
+        for prompt, texts in zip((c.args[2] for c in calls.call_args_list),
+                                 ((claude_video.SCRIPT_RULE,), (claude_video.FRAMING_RULES, claude_video.STAGING_RULES))):
+            for text in texts:
+                self.assertIn(text, prompt)
+                self.assertIn(text, printed)
 
     def test_running_app_cannot_claim_or_requeue_the_job(self):
         store = claude_video.OwnedJobStore(self.outputs / 'jobs.db')

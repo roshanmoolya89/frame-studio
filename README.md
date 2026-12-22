@@ -101,6 +101,8 @@ In story mode the script identifies essential object IDs per section. The shot p
 
 In explainer plan mode, Frame Studio renders one keyframe per scene and sends a contact sheet to Gemini, which checks for empty or cluttered frames, clipped or colliding text, and visuals that don't match the narration. It returns fixes for up to four scenes. A fix is applied only if it passes plan validation; otherwise the original scene is kept. The results are stored as `vision_review` in the generation metadata. Set `VISION_REVIEW=0` to skip this step.
 
+A Paper Cut video is code rather than a plan, so its review happens after the draft passes validation. Gemini sees two frames per spoken line and returns small code edits. The repaired version must render and pass validation, then Gemini compares it with the original. If the repair fails or looks worse, the original is kept. This adds one paid call, or two when a repair is made. Remaining issues leave the draft open for visual review instead of rendering automatically.
+
 ### Render quality
 
 Set `MOTION_BLUR_SAMPLES` to 2–4 to blend that many sub-frames into each output frame, which gives a 180° shutter and true motion blur on everything that moves. Render time grows proportionally: 2 samples takes about 2× as long.

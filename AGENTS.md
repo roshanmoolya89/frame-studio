@@ -20,6 +20,10 @@ Use four-space indentation and `snake_case` for Python functions and variables. 
 
 Keep `window.animation.renderAt(timeMs, timeline)` deterministic. Seeking directly to a timestamp must produce the same frame as playing through it. Consult `pipeline/runtime/API.md` when changing a renderer.
 
+## Video Framing
+
+Every video, including hand-written scenes and one-off styles such as stick figure, follows the rules in `pipeline/framing.py`. Give each narrated event its own view, show only the characters that line needs, and cut to a clearly different view when the event changes. Never stage a second event as small figures in the background of an existing view. Show a visible action or result for every line, change something meaningful every 3-4 seconds, and give each character a distinct outline. Before delivering a video, check frames from each section against these rules. Change the shared rules there rather than in individual prompts. The app's Gemini prompts and the `create-video` skill both read them from that file, so keep it the only copy. When adding a check, make it apply to both routes.
+
 ## Testing
 
 Run `python -m unittest discover -s tests` from the root in a Python environment with `requirements.txt` installed. Browser and media tests also need Playwright Chromium and FFmpeg. For a focused run, use `python -m unittest discover -s tests -p 'test_timeline.py'`.

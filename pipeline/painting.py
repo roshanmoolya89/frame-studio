@@ -8,6 +8,7 @@ from pathlib import Path
 
 from google import genai
 
+from .framing import ACTION_RULE, CHARACTER_RULE, CONTACT_RULE, FRAMING_RULES
 from .generation_metrics import count_request
 from .timeline import Timeline
 
@@ -57,6 +58,11 @@ Animate one small part of the action, such as a slight lift, nod, or weight shif
 Detailed hand-painted gouache, visible dry brush, expressive silhouettes, warm light and cool shadows.
 The first reference supplies the painting technique. Use a setting and cast specific to THIS story.
 A second reference, when supplied, shows the previous shot for character continuity.
+Match its characters' faces, clothing and colors, and compose this shot as a new view with its own framing.
+{FRAMING_RULES}
+{ACTION_RULE}
+{CONTACT_RULE}
+{CHARACTER_RULE}
 Story brief: {topic}
 Additional visual direction: {direction}
 Current shot: {heading}

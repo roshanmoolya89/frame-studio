@@ -39,6 +39,7 @@ Cast fields: id (lowercase), name, build {BUILDS}, skin {SKINS}, outfit colour {
 Location fields: id, slope (flat, up_left, up_right), kind {KINDS}, time {TIMES}, weather {WEATHER}. Each location is a stretch of one continuous landscape; reuse a location id to return to it.
 Shot fields: cue, location, framing {FRAMINGS}, focus (cast id), transition {TRANSITIONS} (fade = time skip / dream / new day), actors [{{id, x (0 = left edge .. 1 = right edge of the location), pose, facing {FACINGS}, expression, lane (0 front, 1 back)}}], beats [{{at (spoken word or short phrase from this section), actor, action {ACTIONS}, to_x, pose, facing, expression}}].
 For sit, reach and push the spoken phrase marks contact. Use object_id for reach (stationary ground prop) or push (actor's push prop), stage the prop within arm's reach, and give push a to_x destination.
+Characters cannot hold or touch each other: reach is a raised arm aimed at an object, never at a person. Show meetings, gifts and abductions with one character beckoning or pointing and the other reacting, following or walking away beside them.
 Poses: {", ".join(POSES)}. Expressions: {", ".join(EXPRESSIONS)}."""
 
 

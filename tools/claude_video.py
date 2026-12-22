@@ -3,10 +3,12 @@
 Runs the same generate and render job handlers as the app, on this machine, but
 answers the two writing requests from local files instead of asking Gemini.
 
+    python tools/claude_video.py rules               # the direction rules Gemini also receives
     python tools/claude_video.py preview DIR_OR_JOB   # free keyframe sheets
     python tools/claude_video.py draft DIR            # record narration, validate, save a draft
     python tools/claude_video.py render JOB           # export the MP4
 
+A plan.json with "scenes" is an explainer; one with "shots" is a character story.
 DIR holds script.json, plan.json and any JavaScript named by a scene's "code_files".
 """
 from __future__ import annotations
@@ -29,8 +31,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from pipeline import generate  # noqa: E402
+from pipeline.framing import FRAME_CHECKS, FRAMING_RULES, SCRIPT_RULE, STAGING_RULES, cut_between_groups, staging_problems  # noqa: E402
 from pipeline.jobs import MAX_ATTEMPTS, JobStore, Worker  # noqa: E402
 from pipeline.plan import PlanError, plan_to_html, validate_plan  # noqa: E402
+from pipeline.story_plan import catalog as story_catalog, stage_story, story_to_html  # noqa: E402
 from pipeline.tasks import REQUEST_SECRETS, make_handlers  # noqa: E402
 from pipeline.timeline import Timeline, TimelineError, parse_json  # noqa: E402
 
@@ -56,7 +60,7 @@ def load_env(path: Path) -> None:
         os.environ.setdefault(key, value)
 
 
-def build_timeline(script: dict) -> dict:
+def build_timeline(script: dict, story: bool = False) -> dict:
     """Turn titled sections of spoken lines into a provisional cue manifest."""
     sections = script.get("sections")
     if not isinstance(script.get("title"), str) or not script["title"].strip():
@@ -93,10 +97,36 @@ def build_timeline(script: dict) -> dict:
             cues.append({"id": f"line_{count}", "track": "bottom", "start_ms": cursor,
                          "end_ms": cursor + length - 80, "text": line})
             cursor += length
-        cues.append({"id": f"title_{number}", "track": "top", "start_ms": start,
-                     "end_ms": duration if number == len(sections) else cursor, "text": section["heading"]})
-    return {"schema_version": 1, "format": "explainer",
+        title = {"id": f"title_{number}", "track": "top", "start_ms": start,
+                 "end_ms": duration if number == len(sections) else cursor, "text": section["heading"]}
+        if story:
+            title.update(required_objects=section.get("required_objects", []), incline=section.get("incline") is True,
+                         interactions=section.get("interactions", []))
+        cues.append(title)
+    return {"schema_version": 1, "format": "story" if story else "explainer",
             "video": {"duration_ms": duration, "width": 1080, "height": 1920, "fps": 30}, "cues": cues}
+
+
+def is_story(plan: dict) -> bool:
+    return isinstance(plan, dict) and "shots" in plan
+
+
+def check_plan(plan: dict, data: dict) -> tuple[dict, str, list[str]]:
+    """Return the validated plan, its page, and the staging problems the app's own story planner would fix."""
+    timeline = parse_json(json.dumps(data))
+    if not is_story(plan):
+        clean = validate_plan(plan, timeline)
+        return clean, plan_to_html(clean, timeline.duration_ms), []
+    top = [cue for cue in data["cues"] if cue["track"] == "top"]
+    clean = cut_between_groups(stage_story(
+        plan, timeline, {cue["id"]: cue["required_objects"] for cue in top},
+        {cue["id"]: {"incline": cue["incline"], "interactions": cue["interactions"]} for cue in top}))
+    return clean, story_to_html(clean, timeline.duration_ms), staging_problems(clean, timeline)
+
+
+def rules() -> str:
+    """The same direction Gemini receives, for whoever writes the script and plan by hand."""
+    return "\n\n".join((f"Script:\n- {SCRIPT_RULE}", FRAMING_RULES, STAGING_RULES, FRAME_CHECKS, f"Story plan vocabulary:\n{story_catalog()}"))
 
 
 def load_project(folder: Path) -> tuple[str, dict, dict]:
@@ -110,8 +140,8 @@ def load_project(folder: Path) -> tuple[str, dict, dict]:
                 scene["code"] = "\n".join((folder / name).read_text(encoding="utf-8") for name in files)
     except (OSError, json.JSONDecodeError) as error:
         raise AuthoringError(f"Could not read the video folder: {error}") from error
-    timeline = build_timeline(script)
-    validate_plan(plan, parse_json(json.dumps(timeline)))
+    timeline = build_timeline(script, is_story(plan))
+    check_plan(plan, timeline)
     return script["title"].strip(), timeline, plan
 
 
@@ -138,9 +168,9 @@ class OwnedJobStore(JobStore):
 @contextmanager
 def authored_answers(timeline: dict, plan: dict):
     """Answer the pipeline's writing requests from the given script and plan."""
-    answers = {"timeline generation": timeline, "scene planning": plan}
+    answers = {"timeline generation": timeline, "story planning" if is_story(plan) else "scene planning": plan}
     ask, create = generate._gemini_json, generate.generate_video_inputs
-    review = os.environ.get("VISION_REVIEW")
+    saved = {name: os.environ.get(name) for name in ("VISION_REVIEW", "GENERATION_MODE")}
 
     def answer(api_key, model, prompt, schema, stage):
         if stage not in answers:
@@ -155,15 +185,16 @@ def authored_answers(timeline: dict, plan: dict):
         return result, html, metadata
 
     generate._gemini_json, generate.generate_video_inputs = answer, create_inputs
-    os.environ["VISION_REVIEW"] = "0"
+    os.environ.update(VISION_REVIEW="0", GENERATION_MODE="plan")
     try:
         yield
     finally:
         generate._gemini_json, generate.generate_video_inputs = ask, create
-        if review is None:
-            os.environ.pop("VISION_REVIEW")
-        else:
-            os.environ["VISION_REVIEW"] = review
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
 
 
 def _worker(outputs: Path) -> tuple[OwnedJobStore, Worker]:
@@ -176,7 +207,7 @@ def _worker(outputs: Path) -> tuple[OwnedJobStore, Worker]:
 def create_draft(folder: Path, outputs: Path, engine: str, voice: str) -> dict:
     title, timeline, plan = load_project(folder)
     store, worker = _worker(outputs)
-    payload = {"topic": title, "style": "informative", "model": AUTHOR, "voice": voice, "rate": 175,
+    payload = {"topic": title, "style": "story" if is_story(plan) else "informative", "model": AUTHOR, "voice": voice, "rate": 175,
                "tail_margin_ms": 0 if engine == "say" else 100, "engine": engine,
                "duration_seconds": timeline["video"]["duration_ms"] // 1000}
     job_id = store.start("generate", payload, title)
@@ -240,10 +271,16 @@ def choose_voice(engine: str, voice: str) -> str:
     return voice or next((name for name in ("Kore", "Samantha") if name in voices), voices[0])
 
 
+def report(problems: list[str]) -> None:
+    for problem in problems:
+        print(f"staging: {problem}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--outputs", type=Path, default=ROOT / "outputs", help="where jobs and videos are saved")
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("rules", help="print the shared script, framing and staging rules")
     show = commands.add_parser("preview", help="write keyframe sheets for a folder or a draft")
     show.add_argument("source")
     draft = commands.add_parser("draft", help="record narration and save a validated draft")
@@ -256,6 +293,9 @@ def main(argv: list[str] | None = None) -> int:
     render.add_argument("--music", default="auto", choices=("auto", "off", "calm", "curious", "uplifting", "tense"))
     render.add_argument("--no-sfx", action="store_true")
     args = parser.parse_args(argv)
+    if args.command == "rules":
+        print(rules())
+        return 0
     outputs = args.outputs.resolve()
     load_env(ROOT / ".env")
     if not shutil.which("ffmpeg"):
@@ -264,9 +304,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "preview":
         folder = Path(args.source)
         if folder.is_dir():
-            title, data, plan = load_project(folder)
+            _, data, plan = load_project(folder)
             timeline = parse_json(json.dumps(data))
-            html = plan_to_html(validate_plan(plan, timeline), timeline.duration_ms, title)
+            _, html, problems = check_plan(plan, data)
+            report(problems)
         else:
             job = JobStore(outputs / "jobs.db").get(args.source)
             if not job or not (job["result"] or {}).get("html"):
@@ -286,6 +327,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if args.command == "draft":
         timeline = parse_json(job["result"]["script"])
+        report((job["result"]["generation"].get("vision_review") or {}).get("staging_problems", []))
         unsure = [cue.text for cue in timeline.cues if cue.phrase_only]
         print(f"draft: {job['id']}\nduration: {timeline.duration_ms / 1000:g} s")
         if unsure:

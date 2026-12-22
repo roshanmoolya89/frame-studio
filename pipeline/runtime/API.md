@@ -1,6 +1,6 @@
 # Frame Studio runtime (anime.js v4) — authoring reference
 
-The runtime turns an animation into **one continuous world**. Each scene is a 1080×1920 board placed somewhere in that world; a camera glides, zooms, or dives between boards, so sections flow into each other instead of cutting. Background depth (soft orbs, dust, bokeh), film grain, vignette, parallax, motion blur during camera moves, and depth-of-field on out-of-focus scenes are automatic.
+The runtime turns an animation into **one continuous world**. Each scene is a 1080×1920 board placed somewhere in that world; a camera glides, zooms, or dives between boards, so related sections can flow into each other. Use a `cut` transition when the event, place or characters change. Background depth (soft orbs, dust, bokeh), film grain, vignette, parallax, motion blur during camera moves, and depth-of-field on out-of-focus scenes are automatic.
 
 Everything is deterministic: anime.js timelines are *seeked*, never played. Never use `Date`, `performance.now`, `requestAnimationFrame`, `setTimeout`, CSS animations/transitions, or `Math.random` (use `s.rng`).
 

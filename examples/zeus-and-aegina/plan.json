@@ -1,0 +1,167 @@
+{
+  "look": "storybook",
+  "music": "curious",
+  "cast": [
+    {
+      "id": "sisyphus",
+      "name": "Sisyphus",
+      "build": "adult",
+      "skin": "tan",
+      "outfit": "crimson",
+      "garment": "tunic",
+      "hair": "crown"
+    },
+    {
+      "id": "zeus",
+      "name": "Zeus",
+      "build": "strong",
+      "skin": "medium",
+      "outfit": "white",
+      "garment": "robe",
+      "hair": "long",
+      "hair_color": "white",
+      "beard": true
+    },
+    {
+      "id": "aegina",
+      "name": "Aegina",
+      "build": "adult",
+      "skin": "light",
+      "outfit": "jade",
+      "garment": "dress",
+      "hair": "bun",
+      "hair_color": "brown"
+    },
+    {
+      "id": "asopus",
+      "name": "Asopus",
+      "build": "elder",
+      "skin": "tan",
+      "outfit": "sky",
+      "garment": "robe",
+      "hair": "short",
+      "hair_color": "grey",
+      "beard": true,
+      "prop": "staff"
+    }
+  ],
+  "locations": [
+    {
+      "id": "corinth",
+      "kind": "palace",
+      "time": "day",
+      "slope": "flat"
+    },
+    {
+      "id": "path",
+      "kind": "mountain",
+      "time": "dusk",
+      "slope": "flat"
+    }
+  ],
+  "shots": [
+    {
+      "cue": "title_1",
+      "location": "corinth",
+      "framing": "wide",
+      "focus": "sisyphus",
+      "actors": [
+        {
+          "id": "sisyphus",
+          "x": 0.35,
+          "facing": "right"
+        }
+      ],
+      "beats": [
+        {
+          "at": "hilltop",
+          "actor": "sisyphus",
+          "action": "walk",
+          "to_x": 0.55
+        },
+        {
+          "at": "everything",
+          "actor": "sisyphus",
+          "action": "pose",
+          "pose": "look_up"
+        }
+      ]
+    },
+    {
+      "cue": "title_2",
+      "location": "path",
+      "framing": "medium",
+      "focus": "aegina",
+      "transition": "cut",
+      "actors": [
+        {
+          "id": "zeus",
+          "x": 0.48,
+          "facing": "left"
+        },
+        {
+          "id": "aegina",
+          "x": 0.24,
+          "facing": "right",
+          "expression": "worried"
+        }
+      ],
+      "beats": [
+        {
+          "at": "called",
+          "actor": "zeus",
+          "action": "pose",
+          "pose": "beckon"
+        },
+        {
+          "at": "led",
+          "actor": "zeus",
+          "action": "walk",
+          "to_x": 0.72
+        },
+        {
+          "at": "led",
+          "actor": "aegina",
+          "action": "walk",
+          "to_x": 0.6,
+          "expression": "sad"
+        }
+      ]
+    },
+    {
+      "cue": "title_3",
+      "location": "corinth",
+      "framing": "medium",
+      "focus": "asopus",
+      "transition": "cut",
+      "actors": [
+        {
+          "id": "asopus",
+          "x": 0.3,
+          "facing": "right",
+          "expression": "worried"
+        },
+        {
+          "id": "sisyphus",
+          "x": 0.58,
+          "facing": "left"
+        }
+      ],
+      "beats": [
+        {
+          "at": "looking",
+          "actor": "asopus",
+          "action": "walk",
+          "to_x": 0.4
+        },
+        {
+          "at": "offered",
+          "actor": "sisyphus",
+          "action": "pose",
+          "pose": "beckon",
+          "expression": "happy"
+        }
+      ]
+    }
+  ]
+}

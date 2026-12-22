@@ -1,6 +1,6 @@
 ---
 name: create-video
-description: Write and export a narrated Frame Studio explainer video, with Claude authoring the script and animated scenes in place of Gemini. Use when the user asks to create, generate or make a video on a topic in this project without Gemini writing it.
+description: Write and export a narrated Frame Studio explainer or character story, with Claude authoring the script and animated scenes in place of Gemini. Use when the user asks to create, generate or make a video on a topic in this project without Gemini writing it.
 ---
 
 # Create a video
@@ -16,14 +16,17 @@ Ask for the topic if it is missing. Ask which voice to use unless the user has s
 - `--engine gemini` (default): natural voice with word-timed captions. It sends the narration to Google using the key in `.env` and may incur charges.
 - `--engine say`: free, offline macOS voice. It sounds more robotic and captions have estimated word timing.
 
-This tool makes explainers. For painted, paper cut or character stories, point the user to the app's Create Video page.
+This tool makes explainers and character stories in the `storybook`, `ink` or `silhouette` look. For painted or Paper Cut videos, point the user to the app's Create Video page. For a look neither offers, such as stick figure, write a one-off scene that follows the same rules.
 
 ## 2. Write the files
 
-Work in `outputs/drafts/<short-name>/`. Use `examples/noise-cancelling/` as the model.
+First run `.venv/bin/python tools/claude_video.py rules` and follow what it prints. It is the direction the app gives Gemini, so both routes make videos the same way.
+
+Work in `outputs/drafts/<short-name>/`. Use `examples/noise-cancelling/` as the model for an explainer and `examples/zeus-and-aegina/` for a story.
 
 - `script.json`: `title`, and `sections` with a `heading` (at most 34 characters) and spoken `lines` (at most 42 characters each). Write 130 to 180 words over 5 to 7 sections. Break lines at natural phrase boundaries. Open on something the viewer can picture and return to it at the end. State only facts you are confident in.
 - `plan.json`: one scene per section, in order, with `cue` set to `title_1`, `title_2` and so on. Templates, limits, themes and placements are in `pipeline/plan.py`.
+- For a story, `plan.json` has `look`, `cast`, `locations` and one entry in `shots` per section. A section in `script.json` may also list `required_objects`, `incline` and `interactions`.
 - For a `custom` scene, list JavaScript files in `code_files`. They are joined in order and run as `(s, data, FR) => {...}`, at most 12,000 characters. Read `pipeline/runtime/API.md` first.
 
 Show the mechanism with custom scenes where movement explains the idea, and use templates for steps, lists and comparisons. Give each idea one color throughout. Tie changes to words spoken in that section. Prefer `chain` over `process`, which leaves placeholder bars behind its labels.
@@ -32,13 +35,13 @@ Show the mechanism with custom scenes where movement explains the idea, and use 
 
 `.venv/bin/python tools/claude_video.py preview outputs/drafts/<short-name>`
 
-Open every sheet it prints. Each row is one section over time. Fix overlaps, empty frames, text outside the frame, and anything that contradicts the narration.
+Fix every `staging:` line it prints, or tell the user why one is intentional. These are the checks the app applies to Gemini's stories. Then open every sheet. Each row is one section over time. Fix every problem listed under "Problems to look for in the finished frames" in the `rules` output, which is also the list Gemini uses to review Paper Cut. Do the same for a one-off scene. Also fix overlaps, empty frames, text outside the frame, tiny background figures, consecutive views that look the same, and anything that contradicts the narration.
 
 ## 4. Record and check the draft
 
 `.venv/bin/python tools/claude_video.py draft outputs/drafts/<short-name>`
 
-Then run `preview` with the printed draft ID and check the sheets again, because the real narration changes the timing. For visual fixes, edit the files and run `draft` again. An unchanged script and voice reuse the recording at no cost.
+Then run `preview` with the printed draft ID and check the sheets again, because the real narration changes the timing and may add `staging:` lines. For visual fixes, edit the files and run `draft` again. An unchanged script and voice reuse the recording at no cost.
 
 ## 5. Render
 

@@ -52,7 +52,7 @@ def _write_json(path: Path, data) -> None:
 
 def make_handlers(jobs_dir: Path, tts_cache: Path) -> dict:
     def generate(job: dict, ctx: JobContext) -> dict:
-        from .generate import GenerationBrief, GenerationError, generate_video_inputs
+        from .generate import GenerationBrief, GenerationError, generate_video_inputs, review_paper_cut
         from .service import PipelineError, validate_job
         from .tts import tts_engine
 
@@ -144,6 +144,15 @@ def make_handlers(jobs_dir: Path, tts_cache: Path) -> dict:
             raise JobFailed(str(error), {'draft_status': 'invalid', 'job_id': job['id'], 'html': html,
                                          'script': script, 'report': report, 'errors': report['errors']})
 
+        # Reviewed once, after validation, so a retried draft never pays for a second review.
+        if generation.get('art_style') == 'paper-cut' and os.environ.get('VISION_REVIEW', '1').strip() != '0':
+            record_stage('Reviewing the frames', 93)
+            with measure_requests(metrics):
+                reviewed, generation['vision_review'] = review_paper_cut(html, timeline, model, api_key)
+            if reviewed != html:
+                html = reviewed
+                generation['source_sha256']['html'] = hashlib.sha256(html.encode()).hexdigest()
+                _, _, manifest = validate_job(html, script, 'json', voice, rate, tail, job_dir, tts_cache)
         record_stage('Draft ready', 96)
         generation['metrics'] = dict(metrics, stage_seconds=durations)
         _write_json(job_dir / 'generation.json', generation)
