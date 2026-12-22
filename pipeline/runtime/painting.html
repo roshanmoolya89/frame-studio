@@ -1,0 +1,27 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Painted story</title>
+<style>
+body{margin:0;background:#352f30}canvas{display:block}
+:root{--fr-headline-case:none;--fr-headline-font:Georgia,serif;--fr-caption-font:Georgia,serif;--fr-accent:#ffca84}
+</style></head><body><canvas width="1080" height="1920"></canvas><script>
+const plan = /* PAINTED_STORY */;
+/* PAINT_FRAME */
+const canvas = document.querySelector('canvas');
+const sheets = new Map();
+async function sheetFor(index) {
+  if (!sheets.has(index)) {
+    const image = new Image();
+    image.src = plan.artwork[index];
+    sheets.set(index, image.decode().then(() => image));
+    // A sequential render only needs the current sheet; seeking reloads it from inline data.
+    for (const key of sheets.keys()) if (key !== index) sheets.delete(key);
+  }
+  return sheets.get(index);
+}
+window.animation = {durationMs:plan.duration, async renderAt(ms) {
+  const index = Math.max(0, plan.shots.findLastIndex(s => s.start <= ms));
+  const shot = plan.shots[index], image = await sheetFor(index);
+  const start = shot.motion_start_ms ?? 0, end = shot.motion_end_ms ?? (shot.end-shot.start);
+  const t = Math.max(0, Math.min(1, (ms-shot.start-start)/(end-start)));
+  drawPaintFrame(canvas, image, t, shot.layers, ms - shot.start);
+}};
+</script></body></html>

@@ -166,7 +166,8 @@ def mix_soundtrack(voice: Path, duration_ms: int, out: Path, events: list[dict],
     music_path = build_music(events, duration_ms, mood, work / "music.wav") if mood else None
     sfx_path = build_sfx(events, duration_ms, work / "sfx.wav") if sfx else None
     inputs = ["-i", str(voice)]
-    graph = ["[0:a]aformat=sample_rates=48000:channel_layouts=stereo,apad,asplit=2[v][key]"]
+    seconds = f"{duration_ms / 1000:.3f}"
+    graph = [f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo,apad=whole_dur={seconds},asplit=2[v][key]"]
     mix = ["[v]"]
     if music_path:
         inputs += ["-i", str(music_path)]
@@ -179,7 +180,6 @@ def mix_soundtrack(voice: Path, duration_ms: int, out: Path, events: list[dict],
         inputs += ["-i", str(sfx_path)]
         graph.append(f"[{len(inputs) // 2 - 1}:a]volume=0.8[s]")
         mix.append("[s]")
-    seconds = f"{duration_ms / 1000:.3f}"
     graph.append(f"{''.join(mix)}amix=inputs={len(mix)}:normalize=0,atrim=0:{seconds},"
                  f"loudnorm=I=-16:TP=-1.5:LRA=11,aresample={SAMPLE_RATE}[out]")
     try:

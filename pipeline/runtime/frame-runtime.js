@@ -63,6 +63,7 @@
   function wordsOf(cue) {
     if (cue.words && cue.words.length) return cue.words;
     const tokens = cue.text.split(/\s+/).filter(Boolean);
+    if (cue.phrase_only) return tokens.map(text => ({ text, start_ms: cue.start_ms, end_ms: cue.end_ms }));
     const total = tokens.reduce((n, w) => n + w.length + 1, 0);
     const span = (cue.end_ms - cue.start_ms) * .92;
     let acc = 0;

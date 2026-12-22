@@ -11,7 +11,7 @@ from google import genai
 from pipeline.generate import GenerationBrief, generate_video_inputs
 from pipeline.plan import PlanError
 from pipeline.render import validate_animation
-from pipeline.story_plan import story_to_html, validate_story
+from pipeline.story_plan import stage_story, story_to_html, validate_story
 from pipeline.timeline import parse_json
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,6 +44,36 @@ class StoryPlanTests(unittest.TestCase):
         self.assertEqual(plan["shots"][0]["actors"][0]["x"], 1.0)
         self.assertEqual(plan["shots"][1]["beats"][0], {"at": "rotted", "actor": "monk", "action": "pose", "pose": "point"})
 
+    def test_required_objects_and_attachment_survive_normalization(self):
+        raw = copy.deepcopy(PLAN)
+        obj = dict(id="parcel", outline="0,0 100,0 100,100 0,100", size=.4, color="#aa7733",
+                   x=.3, anchor="hand", actor="traveler")
+        required = {"title_1": ["parcel"]}
+        with self.assertRaisesRegex(PlanError, "missing narrated objects: parcel"):
+            validate_story(raw, TIMELINE, required)
+        raw["shots"][0]["objects"] = [obj]
+        raw["locations"][0]["slope"] = "up_right"
+        plan = validate_story(raw, TIMELINE, required)
+        self.assertEqual(plan, validate_story(plan, TIMELINE, required))
+        staging = {"title_1": {"incline": True, "interactions": [{"object": "parcel", "motion": "pushed"}]}}
+        with self.assertRaisesRegex(PlanError, "must be staged as pushed"):
+            validate_story(raw, TIMELINE, required, staging)
+        obj["anchor"] = "push"
+        validate_story(raw, TIMELINE, required, staging)
+        raw["locations"][0]["slope"] = "flat"
+        with self.assertRaisesRegex(PlanError, "requires sloping ground"):
+            validate_story(raw, TIMELINE, required, staging)
+        raw["shots"][0]["beats"] = []
+        repaired = stage_story(raw, TIMELINE, required, staging)
+        self.assertEqual(repaired["locations"][0]["slope"], "up_right")
+        walk, = repaired["shots"][0]["beats"]
+        self.assertEqual((walk["actor"], walk["action"]), ("traveler", "walk"))
+        self.assertGreater(walk["to_x"], raw["shots"][0]["actors"][0]["x"])
+        self.assertEqual(stage_story(repaired, TIMELINE, required, staging), repaired)
+        obj["actor"] = "child"
+        with self.assertRaisesRegex(PlanError, "on-screen actor"):
+            validate_story(raw, TIMELINE, required)
+
     def test_reports_structural_problems(self):
         raw = copy.deepcopy(PLAN)
         raw["shots"][1]["location"] = "atlantis"
@@ -60,6 +90,11 @@ class StoryPlanTests(unittest.TestCase):
         for look in ("storybook", "ink", "silhouette"):
             with self.subTest(look=look), tempfile.TemporaryDirectory() as temporary:
                 plan = validate_story(dict(PLAN, look=look), TIMELINE)
+                plan["locations"][0]["slope"] = "up_right"
+                parcel = dict(id="parcel", color="#8f6b42", size=.8, x=.3, roll=False,
+                              outline="0,0 100,0 100,100 0,100")
+                for shot, anchor in zip(plan["shots"], ("push", "ground", "hand")):
+                    shot["objects"] = [dict(parcel, anchor=anchor, actor=shot["actors"][0]["id"])]
                 path = Path(temporary) / "animation.html"
                 path.write_text(story_to_html(plan, TIMELINE.duration_ms), encoding="utf-8")
                 validate_animation(path, TIMELINE)
@@ -69,7 +104,7 @@ SHORT = {
     "schema_version": 1, "format": "story",
     "video": {"duration_ms": 15000, "width": 1080, "height": 1920, "fps": 30},
     "cues": [
-        {"id": "title_1", "track": "top", "start_ms": 0, "end_ms": 15000, "text": "THE WEEDS"},
+        {"id": "title_1", "track": "top", "start_ms": 0, "end_ms": 15000, "text": "THE WEEDS", "required_objects": []},
         {"id": "line_1", "track": "bottom", "start_ms": 0, "end_ms": 3500, "text": "A monk walked into the weeds."},
     ],
 }

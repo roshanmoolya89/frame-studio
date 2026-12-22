@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import shutil
 import subprocess
 import time
@@ -112,7 +113,7 @@ def validate_job(html: str, script: str, script_format: str, voice: str, rate: i
 def _verify_output(path: Path, timeline: Timeline, ffprobe: str) -> None:
     result = subprocess.run(
         [ffprobe, "-v", "error", "-show_entries",
-         "stream=codec_name,codec_type,width,height,r_frame_rate:format=duration",
+         "stream=codec_name,codec_type,width,height,r_frame_rate,duration:format=duration",
          "-of", "json", str(path)],
         check=True, capture_output=True, text=True, timeout=30,
     )
@@ -125,6 +126,8 @@ def _verify_output(path: Path, timeline: Timeline, ffprobe: str) -> None:
         raise PipelineError("Encoded video failed the required H.264, 1080x1920, 30 fps check.")
     if not audio or audio["codec_name"] != "aac":
         raise PipelineError("Encoded audio failed the AAC verification.")
+    if abs(float(video['duration']) - float(audio['duration'])) > 1 / timeline.fps + 0.000001:
+        raise PipelineError("Encoded audio and video durations differ by more than one frame.")
     actual_ms = float(data["format"]["duration"]) * 1000
     if abs(actual_ms - timeline.duration_ms) > 1000 / timeline.fps + 25:
         raise PipelineError(
@@ -135,7 +138,7 @@ def _verify_output(path: Path, timeline: Timeline, ffprobe: str) -> None:
 
 def render_job(html: str, script: str, script_format: str, voice: str, rate: int,
                tail_margin_ms: int, job_dir: Path, cache_dir: Path, progress=None,
-               music: str = "auto", sfx: bool = True) -> dict:
+               music: str = "auto", sfx: bool = True, shot_cache: Path | None = None) -> dict:
     if music not in ("auto", "off", *MOODS):
         raise PipelineError(f"Music must be auto, off, or one of: {', '.join(MOODS)}.")
     timeline, html_path, manifest = validate_job(
@@ -148,13 +151,17 @@ def render_job(html: str, script: str, script_format: str, voice: str, rate: int
             manifest["voice"]["engine"],
         )
     silent_video = job_dir / "silent.mp4"
-    output = job_dir / "video.mp4"
+    output = job_dir / "encoding.mp4"
     if shutil.disk_usage(job_dir).free < 2_000_000_000:
         raise PipelineError("At least 2 GB of free disk space is required for rendering.")
     try:
         if not audio.is_file():
             assemble_audio(timeline.cues, audio_paths, timeline.duration_ms, audio)
-        events = render_video(html_path, timeline, manifest, silent_video, progress) or []
+        cache_stats = None
+        if shot_cache is not None:
+            from .shot_cache import render_painted_cuts
+            cache_stats = render_painted_cuts(html, html_path, timeline, manifest, silent_video, progress, shot_cache)
+        events = [] if cache_stats is not None else render_video(html_path, timeline, manifest, silent_video, progress) or []
         soundtrack = job_dir / "soundtrack.wav"
         sound = mix_soundtrack(audio, timeline.duration_ms, soundtrack, events, music, bool(sfx), job_dir)
         ffmpeg = shutil.which("ffmpeg")
@@ -185,6 +192,8 @@ def render_job(html: str, script: str, script_format: str, voice: str, rate: int
         (job_dir / "soundtrack.wav").unlink(missing_ok=True)
     report = json.loads((job_dir / "report.json").read_text(encoding="utf-8"))
     report.update({"valid": True, "status": "complete", "video": "video.mp4", "sound": sound})
+    if cache_stats is not None:
+        report["shot_cache"] = cache_stats
     manifest_path = job_dir / "manifest.json"
     stored = json.loads(manifest_path.read_text(encoding="utf-8"))
     stored["sound"] = sound
@@ -192,4 +201,11 @@ def render_job(html: str, script: str, script_format: str, voice: str, rate: int
     (job_dir / "report.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    try:
+        if progress:
+            total = math.ceil(timeline.duration_ms * timeline.fps / 1000)
+            progress(total, total)
+        output.replace(job_dir / "video.mp4")
+    finally:
+        output.unlink(missing_ok=True)
     return report

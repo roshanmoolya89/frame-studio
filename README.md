@@ -2,6 +2,8 @@
 
 Frame Studio creates portrait videos from deterministic HTML animations and timed cue scripts. It can also ask Google Gemini to draft both inputs, then runs the same local validation, offline narration, rendering, and export pipeline. The existing aspect-ratio converter remains available from the creation page.
 
+See the [plan index](plans/README.md) for the active milestone, next step, proposals, and completed work.
+
 ## Run with Docker
 
 Docker is the recommended setup; no Python, FFmpeg, browser, or speech packages need to be installed on macOS.
@@ -14,9 +16,11 @@ docker compose up --build
 
 Open **http://127.0.0.1:8765**. The **Create video** page opens with Gemini enabled: enter a topic, review the generated animation and cue script, then render the MP4. Turn Gemini off in the same form to provide HTML and cues yourself. Both paths use the same review, validation, and render steps. **Library** lists completed animation renders and converted videos saved in the Docker volume; use **Delete** on a video card to remove that MP4 after confirming. Pipeline videos also offer HTML animation and cue timeline download/copy controls.
 
-The container includes FFmpeg, Chromium, and offline eSpeak NG. Manual creation works without a Gemini key. The Compose service loads `GEMINI_MODEL`, `GEMINI_HTML_MODEL`, `GEMINI_TTS_MODEL`, and `GEMINI_API_KEY` from `.env`; `.env` is ignored by Git and excluded from the Docker build context. AI authoring uses the server-side key only; the browser form asks for a topic and chooses an initial 60–105 second planning window based on its length. With a Gemini key, AI drafts use one continuous Gemini TTS narration and transcribe its word times to align captions and animation. The final duration follows the recording, with a 45-second minimum and two-minute cap. Without a key, manual videos use an available local speech engine. Set `TTS_ENGINE=espeak-ng` to force offline narration.
+The container includes FFmpeg, Chromium, and offline eSpeak NG. Manual creation works without a Gemini key. The Compose service loads `GEMINI_MODEL`, `GEMINI_HTML_MODEL`, `GEMINI_TTS_MODEL`, and `GEMINI_API_KEY` from `.env`; `.env` is ignored by Git and excluded from the Docker build context. AI authoring uses the server-side key only; the browser form asks for a topic and chooses an initial 60–105 second planning window based on its length. With a Gemini key, AI drafts use one continuous Gemini TTS narration and transcribe its word times to align captions and animation. In **Adapt my idea**, the final duration follows the recording with a 45-second minimum and two-minute cap. Choose **Use my words** for a poem or finished script. It preserves the source, wraps long lines into caption phrases, and uses the actual reading length up to two minutes. An uncertain word match is flagged on the video page and the affected phrase is displayed without word highlighting. Continuous Gemini recordings are cached by source, voice, delivery instructions and model; repeated alignment attempts reuse the audio. Without a key, manual videos use an available local speech engine. Set `TTS_ENGINE=espeak-ng` to force offline narration.
 
 Gemini creates the cue timeline first and the HTML against that exact timeline. Generated inputs are drafts: review the wording and visual output before rendering. Generation may incur Google API charges. Each draft session is limited to three generation attempts.
+
+Docker gives Frame Studio a default budget of one logical CPU, shared by Chromium, FFmpeg, and the worker. A lower budget can lengthen exports. Adjust `FRAME_STUDIO_CPUS` in `.env` (for example, `0.75` or `1.5`) and run `docker compose up -d` when the worker is idle to apply it.
 
 Rendered and converted videos persist in the Docker-managed `outputs` volume after `docker compose down`. To copy its contents into this folder:
 
@@ -26,9 +30,18 @@ docker compose cp frame-studio:/app/outputs ./outputs
 
 Use `docker compose down -v` only if you also want to delete saved videos and speech caches.
 
+### Art style
+
+On Create Video, choose **Detailed painting** for original gouache illustrations with gentle pose changes, **Paper Cut** for layered paper silhouettes and broad, narrated story beats, **Informative** for diagram-based explainers, or **Neon linework** for word-timed line drawings on charcoal. Neon uses generated SVG animation on the bundled runtime so each topic can have its own objects and movements. Close-ups use an outer silhouette and lighter interior contours. The preset includes layered ear and fingertip drawings that move as a unit. **Auto** keeps the existing topic-based choice. An explicit art style selects its renderer even when the server default is freeform.
+
+Detailed painting requests one four-pose illustration sheet per narrated section using the configured Gemini key and `GEMINI_IMAGE_MODEL` (default `gemini-3.1-flash-image`). Each sheet shows a small action from its start through two intermediate poses to its finish. The previous illustration provides a continuity reference. Frame Studio interpolates the poses and embeds the artwork so preview and export work offline. Selecting this option makes additional image-generation requests when you generate the draft.
+
+On a saved painted draft, open a shot’s editor to hold the opening pose, place falling sand on the preview, and choose the spoken word that starts the light change. Compare the candidate with the approved shot on the saved narration, then accept or discard it. You can restore pose animation in the same editor. These edits reuse the existing artwork. Exporting a revised painted draft reuses completed cuts when their artwork, timing, captions, and rendering settings still match.
+
+
 ## Background jobs
 
-Generation and rendering run as **jobs** in a persistent queue: a SQLite database in the outputs volume (`outputs/jobs.db`) and a background worker inside the app. When you click Generate or Render, the job is queued and the page follows its progress. Refreshing or closing the page doesn't stop the job; when you come back, the page picks up the job you were following. A **Jobs** panel lists recent jobs with their stage, progress, and queue position, and lets you follow, cancel, retry, open finished drafts, or watch finished videos.
+Generate and Render open a dedicated video page at `/videos/<id>`. It shows the current stage, queue position, progress, review and validation reports, draft editor, and finished MP4 as they become available. Refresh or reopen it from Library while the SQLite worker continues in the background. A generated video's page follows its latest linked render. Failed and cancelled jobs can be retried there.
 
 - **Order:** jobs run one at a time in the order they were submitted. Set `WORKER_CONCURRENCY=2` to run two at once if the machine has the memory for two Chromium renders.
 - **Cancelling:** a queued job is cancelled immediately. A running job stops at its next checkpoint: between generation steps, or between rendered frames.
@@ -56,7 +69,7 @@ Templates (`pipeline/runtime/templates.js`): `hero`, `process`, `compare`, `stat
 
 ### Story mode
 
-Explainer templates suit videos that present information one idea at a time. Stories (koans, parables, myths, fables, folk tales) are acted out by characters instead. Choose **Visual style** in the creation form: **Auto** lets Gemini decide from the topic, or force **Explainer** or **Story**.
+Explainer templates suit videos that present information one idea at a time. Stories (koans, parables, myths, fables, folk tales) are acted out by characters instead. Use **Abstract animation** for this story renderer and **Informative** for explainer templates.
 
 In story mode, Gemini writes a **shot list** instead of a template plan:
 
@@ -66,7 +79,7 @@ In story mode, Gemini writes a **shot list** instead of a template plan:
 
 `pipeline/runtime/story.js` acts the plan out:
 
-- **Movement:** characters walk and run with a real gait cycle and blend smoothly between 21 poses (meditate, bow, kneel, point, pray, think, arms raised, lie down…). They breathe and blink, and the camera follows a walking character.
+- **Movement:** characters walk and run with a real gait cycle and blend smoothly between 21 poses (meditate, bow, kneel, point, pray, think, arms raised, lie down…). Sit, reach, and push beats anticipate a spoken word and make contact on it. Reach targets a ground object. Push follows an attached object across the terrain. Characters breathe and blink, and the camera follows a walking character.
 - **Looks:** **storybook** (warm colour), **ink** (sumi-e brush on paper, for koans), or **silhouette** (dark figures against glowing skies, for myths).
 - **Captions:** story videos switch captions to the Fraunces serif.
 
@@ -84,7 +97,9 @@ You can choose **Background music** (auto, a fixed mood, or off) and turn **soun
 
 ### Vision review
 
-In plan mode, Frame Studio renders one keyframe per scene and sends a contact sheet to Gemini, which checks for empty or cluttered frames, clipped or colliding text, and visuals that don't match the narration. It returns fixes for up to four scenes. A fix is applied only if it passes plan validation; otherwise the original scene is kept. The results are stored as `vision_review` in the generation metadata. Set `VISION_REVIEW=0` to skip this step.
+In story mode the script identifies essential object IDs per section. The shot planner must draw them and can attach their silhouettes to a hand, push them along the ground, or move them independently on a spoken cue. Locations can slope in either direction. A failed coverage check triggers a staging repair using the same narration. Story review samples three frames around an action per shot and checks flagged shots again after repairs. Outstanding visual issues leave an editable draft for review, including when automatic rendering was selected.
+
+In explainer plan mode, Frame Studio renders one keyframe per scene and sends a contact sheet to Gemini, which checks for empty or cluttered frames, clipped or colliding text, and visuals that don't match the narration. It returns fixes for up to four scenes. A fix is applied only if it passes plan validation; otherwise the original scene is kept. The results are stored as `vision_review` in the generation metadata. Set `VISION_REVIEW=0` to skip this step.
 
 ### Render quality
 
@@ -96,8 +111,21 @@ Upload or paste an HTML animation that defines `window.animation.durationMs` and
 
 The finished video targets 1080 × 1920, 30 fps, H.264 video, and AAC audio. Each job keeps its source inputs, canonical timeline, generation metadata when applicable, and validation report alongside the MP4 in the Docker volume. Completed jobs are added to the library.
 
+## Create a video with Claude
+
+In Claude Code, run `/create-video <topic>` to have Claude write the script and scenes in place of Gemini. It uses the same generate and render jobs, runs on your machine without Docker, and needs FFmpeg plus a `.venv` with `requirements.txt` and Playwright Chromium installed. You can also run the steps yourself on a folder like `examples/noise-cancelling/`:
+
+```sh
+.venv/bin/python tools/claude_video.py preview examples/noise-cancelling  # free keyframe sheets
+.venv/bin/python tools/claude_video.py draft examples/noise-cancelling    # prints a draft ID
+.venv/bin/python tools/claude_video.py render <draft-id>                  # exports the MP4
+```
+
+Narration uses Gemini by default, which may incur charges; repeat drafts with the same script and voice reuse the recording. Add `--engine say` to `draft` for the free macOS voice. Videos are saved in `outputs/` and appear in the Library when you run `.venv/bin/python app.py`. Docker keeps its own separate library.
+
 ## Example files
 
+- `examples/noise-cancelling/` — script, scene plan, and custom scene code for `tools/claude_video.py`.
 - `examples/ship.html` — runtime-based animation (camera journey, dive, word-synced beats).
 - `examples/ship-script.json` — JSON cue script.
 - `examples/ship-script.txt` — equivalent Inline cue script.

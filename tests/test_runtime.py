@@ -4,12 +4,12 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from pipeline.narration import _word_timings
+from pipeline.narration import align_cues
 from pipeline.render import RenderError, validate_animation
 from pipeline.runtime_assets import (
     RUNTIME_FILES, ensure_runtime_tags, install_runtime, preview_bundle,
 )
-from pipeline.timeline import TimelineError, parse_json
+from pipeline.timeline import Cue, TimelineError, parse_json
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,7 +45,7 @@ class WordTimingTests(unittest.TestCase):
     def test_maps_spoken_words_to_display_tokens(self):
         spoken = [SimpleNamespace(text=t, start_offset=f"{s}s", end_offset=f"{e}s")
                   for t, s, e in (("well", 0.1, 0.3), ("half", 0.4, 0.6), ("life", 0.6, 0.9))]
-        words = _word_timings("Well — half-life", spoken, 0, 100, 1000, 0)
+        words = align_cues([Cue("line", "bottom", 0, 1000, "Well — half-life")], spoken, 1000)[0].words
         self.assertEqual([w.text for w in words], ["Well —", "half-life"])
         self.assertEqual([(w.start_ms, w.end_ms) for w in words], [(100, 300), (400, 900)])
 

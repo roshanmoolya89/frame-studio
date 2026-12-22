@@ -1,6 +1,7 @@
 services:
   frame-studio:
     build: .
+    cpus: "${FRAME_STUDIO_CPUS:-1.0}"
     shm_size: 1gb
     env_file:
       - .env

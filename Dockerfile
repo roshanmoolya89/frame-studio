@@ -19,7 +19,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && mkdir -p /app/outputs \
     && chown -R app:app /app /ms-playwright
 
-COPY --chown=app:app app.py index.html library.html sample.mp4 ./
+COPY --chown=app:app app.py index.html library.html video.html sample.mp4 ./
 COPY --chown=app:app pipeline ./pipeline
 COPY --chown=app:app examples ./examples
 

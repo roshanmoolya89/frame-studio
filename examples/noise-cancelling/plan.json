@@ -1,0 +1,112 @@
+{
+  "theme": "midnight",
+  "music": "curious",
+  "scenes": [
+    {
+      "cue": "title_1",
+      "template": "custom",
+      "placement": "right",
+      "data": {},
+      "code_files": [
+        "helpers.js",
+        "headphones.js",
+        "opening.js"
+      ]
+    },
+    {
+      "cue": "title_2",
+      "template": "custom",
+      "placement": "right",
+      "transition": "zoom",
+      "data": {},
+      "code_files": [
+        "helpers.js",
+        "air.js"
+      ]
+    },
+    {
+      "cue": "title_3",
+      "template": "custom",
+      "placement": "right",
+      "transition": "glide",
+      "data": {},
+      "code_files": [
+        "helpers.js",
+        "flip.js"
+      ]
+    },
+    {
+      "cue": "title_4",
+      "template": "chain",
+      "placement": "below",
+      "transition": "zoom",
+      "data": {
+        "items": [
+          {
+            "label": "Listen",
+            "detail": "Mics pick up outside noise",
+            "icon": "ear",
+            "tone": "accent-3",
+            "at": "microphones"
+          },
+          {
+            "label": "Flip",
+            "detail": "A chip builds the mirror wave",
+            "icon": "cpu",
+            "tone": "accent-2",
+            "at": "chip"
+          },
+          {
+            "label": "Play",
+            "detail": "Both waves meet at your ear",
+            "icon": "speaker",
+            "tone": "accent",
+            "at": "speaker"
+          }
+        ]
+      }
+    },
+    {
+      "cue": "title_5",
+      "template": "compare",
+      "placement": "right",
+      "transition": "glide",
+      "data": {
+        "divider": "VS",
+        "left": {
+          "label": "Cancels well",
+          "icon": "plane",
+          "tone": "accent-2",
+          "points": [
+            "Engine drone",
+            "Fan hum",
+            "Train rumble"
+          ],
+          "at": "steady"
+        },
+        "right": {
+          "label": "Slips past",
+          "icon": "message-circle",
+          "tone": "accent-3",
+          "points": [
+            "Nearby voices",
+            "Clinking dishes"
+          ],
+          "at": "Voices"
+        }
+      }
+    },
+    {
+      "cue": "title_6",
+      "template": "custom",
+      "placement": "above",
+      "transition": "zoom",
+      "data": {},
+      "code_files": [
+        "helpers.js",
+        "headphones.js",
+        "ending.js"
+      ]
+    }
+  ]
+}

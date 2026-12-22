@@ -127,3 +127,11 @@ movie.scene({
   },
 });
 ```
+
+## Spoken contact in character stories
+
+In an `FR.story` shot, set a beat’s `actor` to an on-screen cast ID and `at` to the contact word. The rig computes intermediate poses when seeking and playing. A sit beat lowers the actor over planted feet. A reach beat names a ground object with `object_id`. A push beat names an object with `anchor: "push"` and the same actor, and sets `to_x` to the actor’s destination after contact.
+
+```json
+{"action":"push","actor":"sisyphus","object_id":"stone","at":"pushes","to_x":0.64}
+```

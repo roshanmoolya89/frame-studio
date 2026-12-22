@@ -20,6 +20,8 @@
     h2 { margin:0 0 7px; font-size:1.35rem; letter-spacing:-.025em; }
     p { color:#aabbd0; }
     .intro { max-width:700px; margin:12px 0 26px; }
+    .style-example {display:flex;align-items:center;gap:14px;margin:12px 0 0;color:#b9cddd;font-size:.85rem}
+    .style-example img {width:100px;height:82px;object-fit:cover;border-radius:8px}
     .steps { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:28px 0 18px; padding:0; list-style:none; }
     .steps li { border-bottom:2px solid #314257; padding:9px 5px; color:#8295aa; font-size:.82rem; }
     .steps li.active { border-color:#77e0cc; color:#d5fff7; font-weight:750; }
@@ -67,22 +69,6 @@
     details { margin-top:26px; padding-top:16px; border-top:1px solid #314257; color:#aabbd0; }
     details summary { cursor:pointer; color:#c6d6e5; font-weight:700; }
     .converter-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-top:16px; }
-    .jobs { margin-bottom:22px; padding:18px 22px; }
-    .jobs-head { display:flex; justify-content:space-between; align-items:center; gap:12px; }
-    .jobs-head h2 { margin:0; font-size:1.05rem; }
-    .job-list { list-style:none; margin:12px 0 0; padding:0; display:grid; gap:8px; }
-    .job { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px 14px; align-items:center; padding:10px 12px; border:1px solid #2a3a4f; border-radius:12px; background:#0d1828; }
-    .job.current { border-color:#77e0cc; }
-    .job-title { font-weight:720; color:#e3eef8; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .job-meta { color:#91a5ba; font-size:.78rem; }
-    .job-actions { display:flex; gap:6px; grid-row:span 2; }
-    .job-actions button { padding:6px 10px; font-size:.78rem; min-width:0; }
-    .job progress { height:6px; grid-column:1; }
-    .pill { display:inline-block; padding:1px 8px; margin-right:6px; border-radius:999px; font-size:.7rem; font-weight:800; letter-spacing:.04em; text-transform:uppercase; background:#24364b; color:#b6c8da; }
-    .pill.running { background:#173c47; color:#8ee4d3; } .pill.queued { background:#2d3346; color:#c9cfee; }
-    .pill.complete { background:#1d3b2c; color:#9be7b5; } .pill.failed { background:#3a252d; color:#ffb4ae; } .pill.cancelled { background:#2c2c33; color:#aaa; }
-    .job-progress { margin:16px 0 0; padding:14px; border:1px solid #314257; border-radius:12px; background:#0d1828; }
-    .job-progress .row { display:flex; justify-content:space-between; gap:12px; align-items:center; margin-bottom:8px; }
     @media(max-width:720px) {
       header { padding:16px; }
       main { padding:30px 16px 50px; }
@@ -104,13 +90,6 @@
   <main>
     <h1>Create a narrated video.</h1>
     <p class="intro">Describe a topic and let Gemini create the animation and script, or turn AI off to supply them yourself. Review and validate the inputs before rendering.</p>
-    <section class="panel jobs" id="jobs-panel" hidden aria-labelledby="jobs-heading">
-      <div class="jobs-head">
-        <h2 id="jobs-heading">Jobs</h2>
-        <span class="hint" id="jobs-summary">Jobs keep running in the background, even if you close or refresh this page.</span>
-      </div>
-      <ul class="job-list" id="job-list"></ul>
-    </section>
     <ol class="steps" aria-label="Creation progress">
       <li id="step-input" class="active">1 · Create inputs</li>
       <li id="step-review">2 · Review &amp; validate</li>
@@ -144,6 +123,10 @@
             <label for="script-source">Timed cue script</label>
             <textarea id="script-source" spellcheck="false" placeholder="Load an example or paste cue data"></textarea>
             <div class="example-actions">
+              <button type="button" class="secondary" id="load-potter">Load illustrated Potter pilot</button>
+              <a class="button-link" href="/examples/potter-pilot.mp4">Watch Potter pilot</a>
+              <button type="button" class="secondary" id="load-ticket">Load railway pilot</button>
+              <a class="button-link" href="/examples/ticket-pilot.mp4">Watch railway pilot</a>
               <button type="button" class="secondary" id="load-json">Load JSON example</button>
               <button type="button" class="secondary" id="load-inline">Load Inline example</button>
               <a class="button-link" href="/examples/ship-script.json" download>Download JSON starter</a>
@@ -154,7 +137,8 @@
       </div>
 
       <div id="generate-fields">
-        <div class="notice">Enter a topic. Gemini will build a complete narrated story and matching animation, then time the captions to the recorded voice. Videos start at 45 seconds and can run longer when the story needs it. Review the generated draft before rendering.</div>
+        <div class="field"><label for="script-mode">Writing mode</label>
+          <select id="script-mode"><option value="adapt">Adapt my idea</option><option value="exact">Use my words</option></select></div>
         <div class="field-grid">
           <div class="field full">
             <label for="topic">What should the video be about?</label>
@@ -162,13 +146,15 @@
             <p class="hint" id="key-hint">Generation uses the Gemini key configured for this app.</p>
           </div>
           <div class="field">
-            <label for="video-style">Visual style</label>
-            <select id="video-style">
-              <option value="auto" selected>Auto (choose from the topic)</option>
-              <option value="explainer">Explainer (diagrams, icons, numbers)</option>
-              <option value="story">Story (characters acting it out)</option>
+            <label for="video-style">Art style</label>
+            <select id="video-style" aria-describedby="style-description">
+              <option value="auto" selected>Auto · choose from the topic</option>
+              <option value="painting">Detailed painting</option>
+              <option value="paper-cut">Paper Cut</option>
+              <option value="neon">Neon linework</option>
+              <option value="informative">Informative</option>
             </select>
-            <p class="hint">Story suits koans, parables, myths, fables, and folk tales.</p>
+            <figure class="style-example"><img id="style-image" alt="" hidden><figcaption id="style-description" aria-live="polite"></figcaption></figure>
           </div>
         </div>
       </div>
@@ -198,11 +184,6 @@
         <button id="continue-button" class="primary" type="button">Generate and continue</button>
       </div>
       <div id="input-status" class="status" role="status" aria-live="polite"></div>
-      <div id="generate-progress" class="job-progress" hidden>
-        <div class="row"><strong id="generate-stage">Queued…</strong><button id="generate-cancel" type="button" class="danger">Cancel</button></div>
-        <progress id="generate-bar" max="100" value="0"></progress>
-        <p class="hint">This keeps running in the background. You can refresh or close the page and come back.</p>
-      </div>
       <details>
         <summary>Resize an existing MP4</summary>
         <form id="converter-form">
@@ -272,20 +253,6 @@
       </div>
     </section>
 
-    <section class="panel" id="render-page" hidden>
-      <h2>Rendering your video</h2>
-      <p id="render-status" class="status" role="status" aria-live="polite">Starting render…</p>
-      <progress id="render-progress" max="100" value="0"></progress>
-      <video id="output-video" class="output" controls playsinline hidden></video>
-      <div id="render-complete" class="actions" hidden>
-        <a id="output-download" class="button-link" download="frame-studio.mp4">Download MP4</a>
-        <a href="/library" class="button-link">Open video library</a>
-        <button id="create-another" type="button">Create another</button>
-      </div>
-      <div class="actions"><button id="render-cancel" type="button" class="danger" hidden>Cancel render</button></div>
-      <p class="hint">Rendering runs in the background queue. Refreshing or closing this page will not stop it.</p>
-      <button id="render-back" type="button" hidden>Back to review</button>
-    </section>
   </main>
   <script>
     const $ = selector => document.querySelector(selector);
@@ -300,10 +267,10 @@
     };
     const inputPage = $('#input-page');
     const reviewPage = $('#review-page');
-    const renderPage = $('#render-page');
+
     const inputStatus = $('#input-status');
     const reviewStatus = $('#review-status');
-    const renderStatus = $('#render-status');
+
     const reportView = $('#report');
     const reviewHtml = $('#review-html');
     const reviewScript = $('#review-script');
@@ -313,7 +280,7 @@
     function setStep(step) {
       inputPage.hidden = step !== 0;
       reviewPage.hidden = step !== 1;
-      renderPage.hidden = step !== 2;
+
       for (const [index, id] of ['step-input', 'step-review', 'step-render'].entries()) {
         const item = document.getElementById(id);
         item.classList.toggle('active', index === step);
@@ -352,7 +319,7 @@
         ? 'Narration uses one continuous Gemini voiceover; captions follow the spoken words.'
         : `Bottom cues are spoken with ${result.engine}.`;
     }
-    loadVoices().catch(error => {
+    const voicesReady = loadVoices().catch(error => {
       $('#voice').replaceChildren(new Option('Unavailable', ''));
       setStatus($('#voice-hint'), error.message, true);
     });
@@ -364,15 +331,47 @@
       }
     }).catch(error => setStatus(inputStatus, `Unable to load Docker configuration: ${error.message}`, true));
 
-    async function loadExample(path, format) {
+    async function loadExample(path, format, animationPath='/examples/ship.html') {
       const [htmlResponse, scriptResponse] = await Promise.all([
-        fetch('/examples/ship.html'), fetch(path)
+        fetch(animationPath), fetch(path)
       ]);
       if (!htmlResponse.ok || !scriptResponse.ok) throw new Error('Example files are unavailable.');
       $('#animation-source').value = await htmlResponse.text();
       $('#script-source').value = await scriptResponse.text();
       $('#script-format').value = format;
       setStatus(inputStatus, 'Example loaded. Select Validate and continue.');
+    }
+    function updateScriptMode() {
+      const exact = $('#script-mode').value === 'exact';
+      document.querySelector('label[for="topic"]').textContent = exact ? 'Your narration, exactly as written' : 'What should the video be about?';
+      $('#topic').placeholder = exact ? 'Paste your poem or script, including stanza breaks.' : 'Enter a topic, question, or idea for the video.';
+    }
+    $('#script-mode').addEventListener('change', updateScriptMode);
+    const styleDescriptions = {
+      auto: 'Frame Studio chooses a character story or an informative explainer from your topic.',
+      painting: 'The Runaway Ticket — Smoother Motion. Detailed gouache artwork and gentle changes of pose. Generates new paintings for each story.',
+      'paper-cut': 'Layered cut-paper shapes and simple silhouettes. Each wide scene carries one broad story beat.',
+      neon: 'Glowing outlines on charcoal. One visual change follows each spoken beat.',
+      informative: 'How vaccines train your immune system. Diagrams, icons, and comparisons explain an idea step by step.'
+    };
+    function showArtStyle(value) {
+      const style = ({abstract:'paper-cut', story:'paper-cut', explainer:'informative'})[value] || value;
+      const selected = Object.hasOwn(styleDescriptions,style) ? style : 'auto';
+      $('#video-style').value = selected;
+      $('#style-description').textContent = styleDescriptions[selected];
+      $('#style-image').hidden = selected === 'auto';
+      if (selected !== 'auto') $('#style-image').src = '/examples/styles/' + selected + '.jpg';
+    }
+    $('#video-style').addEventListener('change', event => showArtStyle(event.target.value));
+    showArtStyle($('#video-style').value);
+    function loadIllustrated(name) {
+      setAiEnabled(false);
+      loadExample(`/examples/${name}-script.json`, 'json', `/examples/${name}.html`)
+        .catch(error => setStatus(inputStatus, error.message, true));
+    }
+    for (const name of ['potter','ticket']) {
+      $('#load-' + name).addEventListener('click', () => loadIllustrated(name));
+      if (new URLSearchParams(location.search).get('example') === name) loadIllustrated(name);
     }
     $('#load-json').addEventListener('click', () =>
       loadExample('/examples/ship-script.json', 'json').catch(error => setStatus(inputStatus, error.message, true)));
@@ -536,8 +535,7 @@
       } catch (error) {
         setStatus(inputStatus, error.message, true);
       } finally {
-        // A queued generation keeps the button disabled until it finishes.
-        $('#continue-button').disabled = !$('#generate-progress').hidden;
+        $('#continue-button').disabled = false;
       }
     });
 
@@ -555,185 +553,12 @@
       setStep(1);
     }
 
-    // ---------- background jobs ----------
-    const ACTIVE_KEY = 'frame-studio:active-job';
-    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-    function rememberJob(id, kind) { try { localStorage.setItem(ACTIVE_KEY, JSON.stringify({id, kind})); } catch {} }
-    function forgetJob(id) {
-      try { const saved = JSON.parse(localStorage.getItem(ACTIVE_KEY) || 'null'); if (!id || saved?.id === id) localStorage.removeItem(ACTIVE_KEY); } catch {}
-    }
-    function rememberedJob() { try { return JSON.parse(localStorage.getItem(ACTIVE_KEY) || 'null'); } catch { return null; } }
-    async function fetchJob(id) { return readJson(await fetch(`/api/jobs/${id}`)); }
-    async function jobAction(id, action) {
-      const result = await readJson(await fetch(`/api/jobs/${id}/${action}`, {method:'POST'}));
-      refreshJobs();
-      return result.job;
-    }
-    function describeJob(job) {
-      if (job.status === 'queued') return job.queue_position > 1 ? `Queued · ${job.queue_position - 1} ahead` : 'Queued · starting next';
-      if (job.status === 'running') return `${job.stage || 'Working'} · ${Math.round(job.progress || 0)}%`;
-      if (job.status === 'failed') return job.error || 'Failed';
-      return job.stage || job.status;
-    }
-    // Poll a job until it finishes; network blips are retried so a server restart doesn't end tracking.
-    async function waitForJob(id, onUpdate, isCurrent) {
-      while (isCurrent()) {
-        let job;
-        try { job = await fetchJob(id); }
-        catch (error) { if (error.status === 404) throw error; await sleep(3000); continue; }
-        onUpdate(job);
-        if (['complete', 'failed', 'cancelled'].includes(job.status)) return job;
-        await sleep(job.status === 'queued' ? 2500 : 1200);
-      }
-      return null;
-    }
-
-    let trackedJob = '';
-    async function trackGeneration(id) {
-      trackedJob = id;
-      rememberJob(id, 'generate');
-      setStep(0);
-      $('#generate-progress').hidden = false;
-      $('#continue-button').disabled = true;
-      setStatus(inputStatus, '');
-      const job = await waitForJob(id, update => {
-        $('#generate-stage').textContent = describeJob(update);
-        $('#generate-bar').value = update.progress || 0;
-        $('#generate-cancel').hidden = !['queued', 'running'].includes(update.status) || update.cancel_requested;
-      }, () => trackedJob === id).catch(error => { setStatus(inputStatus, error.message, true); return null; });
-      if (trackedJob !== id) return;
-      $('#generate-progress').hidden = true;
-      $('#continue-button').disabled = false;
-      forgetJob(id);
-      if (!job) return;
-      await finishGeneration(job);
-    }
-    async function finishGeneration(job) {
-      const result = job.result || {};
-      if (job.status === 'cancelled') return setStatus(inputStatus, 'Generation was cancelled.');
-      if (result.html || result.script) {
-        state.generationJobId = result.generation ? job.id : '';
-        $('#animation-source').value = result.html || '';
-        $('#script-source').value = result.script || '';
-        $('#script-format').value = 'json';
-        if (result.render_job_id) return trackRender(result.render_job_id);
-        showReview(result.html, result.script, 'json', result.report, true);
-        if (job.status === 'failed') setStatus(reviewStatus, (result.errors || [job.error || 'Generated draft needs edits.']).join('\n'), true);
-        return;
-      }
-      setStatus(inputStatus, job.error || 'Generation failed.', true);
-    }
-
-    async function trackRender(id) {
-      trackedJob = id;
-      rememberJob(id, 'render');
-      setStep(2);
-      $('#render-progress').value = 0;
-      $('#output-video').hidden = true;
-      $('#render-complete').hidden = true;
-      $('#render-back').hidden = true;
-      setStatus(renderStatus, 'Queued for rendering…');
-      try {
-        const job = await waitForJob(id, update => {
-          $('#render-progress').value = update.progress || 0;
-          $('#render-cancel').hidden = !['queued', 'running'].includes(update.status) || update.cancel_requested;
-          if (!['complete', 'failed', 'cancelled'].includes(update.status)) setStatus(renderStatus, describeJob(update));
-        }, () => trackedJob === id);
-        if (trackedJob !== id || !job) return;
-        forgetJob(id);
-        $('#render-cancel').hidden = true;
-        if (job.status === 'complete') {
-          $('#output-video').src = job.video_url;
-          $('#output-video').hidden = false;
-          $('#output-download').href = job.video_url;
-          $('#render-complete').hidden = false;
-          setStatus(renderStatus, 'Video ready and saved to your library.');
-        } else {
-          throw new Error(job.status === 'cancelled' ? 'Render was cancelled.' : (job.error || 'Render failed.'));
-        }
-      } catch (error) {
-        forgetJob(id);
-        setStatus(renderStatus, error.message, true);
-        $('#render-back').hidden = !reviewHtml.value;
-        renderButton.disabled = false;
-      }
-    }
-
-    $('#generate-cancel').addEventListener('click', async () => {
-      if (!trackedJob) return;
-      $('#generate-cancel').hidden = true;
-      $('#generate-stage').textContent = 'Cancelling…';
-      await jobAction(trackedJob, 'cancel').catch(error => setStatus(inputStatus, error.message, true));
-    });
-    $('#render-cancel').addEventListener('click', async () => {
-      if (!trackedJob) return;
-      $('#render-cancel').hidden = true;
-      setStatus(renderStatus, 'Cancelling…');
-      await jobAction(trackedJob, 'cancel').catch(error => setStatus(renderStatus, error.message, true));
-    });
-
-    async function openJob(id) {
-      const job = await fetchJob(id);
-      if (['queued', 'running'].includes(job.status)) return job.kind === 'render' ? trackRender(id) : trackGeneration(id);
-      if (job.kind === 'render') return trackRender(id);
-      trackedJob = '';
-      await finishGeneration(job);
-    }
-
-    let jobsTimer = 0;
-    async function refreshJobs() {
-      clearTimeout(jobsTimer);
-      let active = false;
-      try {
-        const {jobs} = await readJson(await fetch('/api/jobs'));
-        const list = $('#job-list');
-        $('#jobs-panel').hidden = !jobs.length;
-        active = jobs.some(job => ['queued', 'running'].includes(job.status));
-        list.replaceChildren(...jobs.slice(0, 8).map(job => {
-          const item = document.createElement('li');
-          item.className = `job${job.id === trackedJob ? ' current' : ''}`;
-          const info = document.createElement('div');
-          const title = document.createElement('div');
-          title.className = 'job-title';
-          const pill = document.createElement('span');
-          pill.className = `pill ${job.status}`;
-          pill.textContent = job.status;
-          title.append(pill, `${job.kind === 'render' ? 'Render' : 'Draft'} · ${job.title || 'Untitled'}`);
-          const meta = document.createElement('div');
-          meta.className = 'job-meta';
-          meta.textContent = `${describeJob(job)} · ${new Date(job.created * 1000).toLocaleString()}`;
-          info.append(title, meta);
-          const actions = document.createElement('div');
-          actions.className = 'job-actions';
-          const button = (label, handler, cls='') => {
-            const b = document.createElement('button'); b.type = 'button'; b.textContent = label; if (cls) b.className = cls;
-            b.addEventListener('click', () => handler().catch(error => setStatus(inputStatus, error.message, true)));
-            actions.append(b);
-          };
-          if (['queued', 'running'].includes(job.status)) {
-            if (job.id !== trackedJob) button('Follow', () => openJob(job.id), 'secondary');
-            if (!job.cancel_requested) button('Cancel', () => jobAction(job.id, 'cancel'), 'danger');
-          } else {
-            const result = job.result || {};
-            if (job.status === 'complete' || result.draft_status) button(job.kind === 'render' ? 'Watch' : 'Open draft', () => openJob(job.id), 'secondary');
-            if (['failed', 'cancelled'].includes(job.status)) button('Retry', async () => { const retried = await jobAction(job.id, 'retry'); if (retried) openJob(retried.id); });
-          }
-          item.append(info, actions);
-          if (job.status === 'running') {
-            const bar = document.createElement('progress'); bar.max = 100; bar.value = job.progress || 0; item.append(bar);
-          }
-          return item;
-        }));
-      } catch {}
-      jobsTimer = setTimeout(refreshJobs, active ? 2000 : 8000);
-    }
-
     async function generateDraft() {
       if (state.generationAttempts >= 3) {
         throw new Error('This session has used its three generation attempts. Reload the page to start a new brief.');
       }
-      const topic = $('#topic').value.trim();
-      if (!topic) {
+      const topic = $('#topic').value;
+      if (!topic.trim()) {
         $('#topic').focus();
         throw new Error('Enter a topic to generate a video.');
       }
@@ -741,6 +566,7 @@
         provider:'google-gemini',
         session_id:state.generationSessionId,
         topic,
+        script_mode:$('#script-mode').value,
         auto_render:$('#auto-render').checked,
         style:$('#video-style').value,
         ...speechSettings()
@@ -749,8 +575,7 @@
       const started = await readJson(await fetch('/api/jobs/generate', {
         method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)
       }));
-      refreshJobs();
-      trackGeneration(started.job_id);
+      location.assign(`/videos/${started.job_id}`);
     }
 
     $('#back-button').addEventListener('click', () => {
@@ -823,30 +648,31 @@
         const started = await readJson(await fetch('/api/jobs/render', {
           method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)
         }));
-        refreshJobs();
-        trackRender(started.job_id);
+        location.assign(`/videos/${state.generationJobId || started.job_id}`);
       } catch (error) {
         setStatus(reviewStatus, error.message, true);
         renderButton.disabled = false;
       }
     });
-    $('#render-back').addEventListener('click', () => setStep(1));
-    $('#create-another').addEventListener('click', () => {
-      trackedJob = '';
-      state.generationJobId = '';
-      state.report = null;
-      state.generationAttempts = 0;
-      state.generationSessionId = crypto.randomUUID();
-      setAiEnabled(true);
-      setStatus(inputStatus, '');
-      setStep(0);
-    });
-
-    // Resume whatever this browser was following before a refresh.
-    refreshJobs();
-    const resumed = rememberedJob();
-    if (resumed && /^[a-f0-9]{32}$/.test(resumed.id || '')) {
-      openJob(resumed.id).catch(() => forgetJob(resumed.id));
+    async function reopenDraft(id) {
+      const job = await readJson(await fetch(`/api/jobs/${id}`));
+      const draft = job.result;
+      if (!draft?.html && !draft?.script) throw new Error('This draft is unavailable.');
+      await voicesReady;
+      $('#topic').value = draft.generation?.brief?.topic ?? job.settings?.topic ?? job.title;
+      $('#script-mode').value = draft.generation?.brief?.script_mode || job.settings?.script_mode || 'adapt';
+      updateScriptMode();
+      showArtStyle(draft.generation?.brief?.style || job.settings?.style || 'auto');
+      for (const key of ['voice', 'music']) {
+        if (job.settings?.[key]) $('#' + key).value = job.settings[key];
+      }
+      if (job.settings?.sfx !== undefined) $('#sfx').checked = job.settings.sfx;
+      state.generationJobId = draft.generation ? id : '';
+      showReview(draft.html, draft.script, 'json', draft.report, true);
+    }
+    const draftId = new URLSearchParams(location.search).get('draft');
+    if (/^[a-f0-9]{32}$/.test(draftId)) {
+      reopenDraft(draftId).catch(error => setStatus(inputStatus, error.message, true));
     }
 
     $('#converter-form').addEventListener('submit', async event => {

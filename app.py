@@ -4,6 +4,7 @@ from email.policy import default
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
+import base64
 import json
 import hashlib
 import os
@@ -28,6 +29,7 @@ generation_sessions = {}
 MAX_GENERATION_ATTEMPTS = 3
 MAX_GENERATION_REQUEST = 64 * 1024
 
+from pipeline.storyboard import RevisionConflict, edit_shot, open_storyboard, painted_plan, snapshot_export
 from pipeline.jobs import JobStore, Worker  # noqa: E402
 from pipeline.tasks import (  # noqa: E402,F401 - re-exported for compatibility
     REQUEST_SECRETS, copy_matching_narration, generation_duration_for_topic, make_handlers,
@@ -89,6 +91,16 @@ def convert(source, destination, ratio, mode):
         subprocess.run(command, check=True, capture_output=True, timeout=1800)
     except subprocess.CalledProcessError as error:
         raise ValueError(error.stderr.decode(errors='replace')[-1200:]) from error
+
+def illustrated_example(name):
+    """Embed the artwork so uploaded drafts, sandboxed previews and exports are portable."""
+    folder = ROOT / 'examples' / name
+    html = (folder / 'scene.html').read_text(encoding='utf-8')
+    for asset in folder.glob('*.webp'):
+        encoded = base64.b64encode(asset.read_bytes()).decode('ascii')
+        html = html.replace(json.dumps(asset.name), json.dumps('data:image/webp;base64,' + encoded))
+    return html
+
 
 class Handler(BaseHTTPRequestHandler):
     def send_bytes(self, content, mime, status=200, download=None):
@@ -156,8 +168,11 @@ class Handler(BaseHTTPRequestHandler):
                        'model', 'api_key', 'voice', 'session_id', 'style')
         if any(not isinstance(request.get(field, ''), str) for field in text_fields):
             return None, ('Generation text fields must be strings.', 400)
-        if request.get('style', 'auto') not in ('auto', 'explainer', 'story'):
-            return None, ('Style must be auto, explainer, or story.', 400)
+        from pipeline.generate import STYLES
+        if request.get('script_mode', 'adapt') not in ('adapt', 'exact'):
+            return None, ('Unknown script mode.', 400)
+        if request.get('style', 'auto') not in STYLES:
+            return None, ('Unknown video art style.', 400)
         if request.get('provider') != 'google-gemini':
             return None, ('Only the Google Gemini provider is configured.', 400)
         if not re.fullmatch(r'[a-f0-9-]{1,36}', request.get('session_id', '')):
@@ -214,12 +229,48 @@ class Handler(BaseHTTPRequestHandler):
         notify_worker()
         return self.send_json({'job': public_job(job)}, 202)
 
+    def shot_records(self, draft_id, edit=False):
+        directory = PIPELINE_JOBS / draft_id
+        path = directory / 'storyboard.json'
+        if not path.is_file():
+            return self.send_json({'error': 'This draft has no editable storyboard.'}, 404)
+        if not edit:
+            return self.send_path(path, 'application/json')
+        if not self.same_origin():
+            return self.send_json({'error': 'Cross-origin edits are not allowed.'}, 403)
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if not 0 < length <= MAX_GENERATION_REQUEST:
+                return self.send_json({'error': 'Invalid edit request size.'}, 413)
+            request = json.loads(self.rfile.read(length))
+            if not isinstance(request, dict):
+                raise ValueError('Expected a shot edit.')
+            shot = edit_shot(directory, JOBS, request)
+        except RevisionConflict as error:
+            return self.send_json({'error': str(error)}, 409)
+        except ValueError as error:
+            return self.send_json({'error': str(error)}, 400)
+        except OSError:
+            return self.send_json({'error': 'Could not save the shot revision.'}, 500)
+        notify_worker()
+        return self.send_json({'shot': shot})
+
     def do_GET(self):
         route = urlparse(self.path).path
         if route == '/':
             return self.send_path(ROOT / 'index.html', 'text/html; charset=utf-8')
+        if re.fullmatch(r'/videos/(?:[0-9a-f]{32}|converted-[^/]+)', route):
+            return self.send_path(ROOT / 'video.html', 'text/html; charset=utf-8')
+        if match := re.fullmatch(r'/api/jobs/([a-f0-9]{32})/shots', route):
+            return self.shot_records(match[1])
+        if route == '/paint-frame.js':
+            return self.send_path(ROOT / 'pipeline/runtime/paint-frame.js', 'text/javascript')
+        if route == '/storyboard.js':
+            return self.send_path(ROOT / 'pipeline/runtime/storyboard.js', 'text/javascript')
         if route == '/library':
             return self.send_path(ROOT / 'library.html', 'text/html; charset=utf-8')
+        if route == '/api/videos/activity':
+            return self.send_json({'jobs': JOBS.video_activity()})
         if route == '/api/library':
             from pipeline.library import list_videos
             return self.send_json({'videos': list_videos(OUTPUT, PIPELINE_JOBS)})
@@ -234,7 +285,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(preview_bundle())
         if route == '/sample.mp4':
             return self.send_path(ROOT / 'sample.mp4', 'video/mp4')
+        if route in ('/examples/potter.html', '/examples/ticket.html'):
+            return self.send_bytes(illustrated_example(Path(route).stem).encode(), 'text/html; charset=utf-8')
+        if route in ('/examples/styles/painting.jpg', '/examples/styles/abstract.jpg', '/examples/styles/paper-cut.jpg', '/examples/styles/informative.jpg', '/examples/styles/neon.jpg'):
+            return self.send_path(ROOT / route.lstrip('/'), 'image/jpeg')
         examples = {
+            '/examples/ticket-script.json': ('ticket/timeline.json', 'application/json'),
+            '/examples/ticket-pilot.mp4': ('ticket/pilot.mp4', 'video/mp4'),
+            '/examples/potter-script.json': ('potter/timeline.json', 'application/json'),
+            '/examples/potter-pilot.mp4': ('potter/pilot.mp4', 'video/mp4'),
             '/examples/ship.html': ('ship.html', 'text/html; charset=utf-8'),
             '/examples/ship-script.json': ('ship-script.json', 'application/json'),
             '/examples/ship-script.txt': ('ship-script.txt', 'text/plain; charset=utf-8'),
@@ -256,10 +315,32 @@ class Handler(BaseHTTPRequestHandler):
             })
         if route.startswith('/api/jobs/') or (route.startswith('/pipeline/jobs/') and route.count('/') == 3):
             job_id = route.rstrip('/').rsplit('/', 1)[-1]
-            job = JOBS.get(job_id) if re.fullmatch(r'[a-f0-9]{32}', job_id) else None
+            job = JOBS.get(job_id, full=True) if re.fullmatch(r'[a-f0-9]{32}', job_id) else None
             if job is None:
                 return self.send_json({'error': 'Unknown or expired job ID.'}, 404)
-            return self.send_json(public_job(job, full=True))
+            data = public_job(job, full=True)
+            data['settings'] = {key: job['payload'][key] for key in ('voice', 'music', 'sfx', 'style', 'script_mode', 'topic') if key in job['payload']}
+            if job['kind'] == 'generate':
+                data['latest_render_id'] = JOBS.latest_render(job_id)
+                data['playable_render_id'] = next((rid for rid in JOBS.completed_renders(job_id)
+                                                   if (PIPELINE_JOBS / rid / 'video.mp4').is_file()), None)
+                if job['status'] == 'complete':
+                    try:
+                        data['storyboard'] = open_storyboard(PIPELINE_JOBS / job_id, job['result'] or {})
+                    except (OSError, ValueError):
+                        # Keep the original editor and playable render available.
+                        data['storyboard'] = None
+            if urlparse(self.path).query == 'view=detail' and data.get('result'):
+                result = dict(data['result'])
+                html = result.get('html', '')
+                if data.get('storyboard'):
+                    data['artwork'] = painted_plan(html).get('artwork', [])
+                    narration = PIPELINE_JOBS / job_id / 'narration.wav'
+                    if narration.is_file() and not narration.is_symlink():
+                        data['narration_url'] = f'/pipeline/jobs/{job_id}/narration.wav'
+                result['html'] = bool(html)
+                data['result'] = result
+            return self.send_json(data)
         if route.startswith('/pipeline/jobs/'):
             parts = route.strip('/').split('/')
             if len(parts) == 4 and parts[2].replace('-', '').isalnum():
@@ -270,6 +351,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_path(job_dir / 'report.json', 'application/json', 'report.json')
                 if (re.fullmatch(r'[a-f0-9]{32}', parts[2]) and not job_dir.is_symlink()
                         and job_dir.is_dir()):
+                    if parts[3] == 'painting.jpg':
+                        source = job_dir / 'painting.jpg'
+                        if source.is_file() and not source.is_symlink():
+                            return self.send_path(source, 'image/jpeg')
+                    if parts[3] == 'narration.wav':
+                        source = job_dir / 'narration.wav'
+                        if source.is_file() and not source.is_symlink():
+                            return self.send_path(source, 'audio/wav')
                     if parts[3] == 'animation.html':
                         source = job_dir / 'animation.html'
                         if source.is_file() and not source.is_symlink():
@@ -318,7 +407,37 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({'error': 'Video not found in the library.'}, 404)
         return self.send_json({'deleted': True})
 
+    def queue_render(self, payload, title, from_editor=False):
+        parent = payload.get('generation_job_id') or None
+        try:
+            if parent:
+                directory = PIPELINE_JOBS / parent
+                if (not from_editor or ((directory / 'storyboard.json').is_file()
+                        and payload['html'] == (directory / 'animation.html').read_text()
+                        and payload['script'] == (directory / 'script.txt').read_text())):
+                    snapshot_export(directory, payload)
+            job = JOBS.enqueue('render', payload, title=title, parent_id=parent)
+        except (OSError, ValueError) as error:
+            return self.send_json({'error': f'Could not prepare the export: {error}'}, 500)
+        notify_worker()
+        return self.send_json({'job_id': job['id'], 'status': 'queued', 'job': public_job(job)}, 202)
+
     def do_POST(self):
+        if match := re.fullmatch(r'/api/jobs/([a-f0-9]{32})/export', self.path):
+            if not self.same_origin():
+                return self.send_json({'error': 'Cross-origin exports are not allowed.'}, 403)
+            draft = JOBS.get(match[1], full=True)
+            if not draft or draft['kind'] != 'generate' or draft['status'] != 'complete':
+                return self.send_json({'error': 'A completed draft is required.'}, 404)
+            result = draft['result']
+            settings = draft['payload']
+            payload = {key: settings[key] for key in ('voice', 'rate', 'tail_margin_ms', 'music', 'sfx')
+                       if key in settings}
+            payload.update(html=result['html'], script=result['script'], script_format='json',
+                           generation_job_id=draft['id'])
+            return self.queue_render(payload, draft['title'])
+        if match := re.fullmatch(r'/api/jobs/([a-f0-9]{32})/shots', self.path):
+            return self.shot_records(match[1], edit=True)
         if self.path == '/pipeline/generate' or self.path == '/api/jobs/generate':
             return self.generate_draft()
         if self.path.startswith('/api/jobs/') and self.path.count('/') == 4:
@@ -344,9 +463,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not title and generation_job_id:
                     parent = JOBS.get(generation_job_id)
                     title = parent['title'] if parent else ''
-                job = JOBS.enqueue('render', payload, title=str(title)[:120] or 'Rendered video')
-                notify_worker()
-                return self.send_json({'job_id': job['id'], 'status': 'queued', 'job': public_job(job)}, 202)
+                return self.queue_render(payload, str(title)[:120] or 'Rendered video', from_editor=True)
             if generation_job_id:
                 request['generation_metadata'] = json.loads(metadata_path.read_text(encoding='utf-8'))
                 request['generation_source_dir'] = str(metadata_path.parent)

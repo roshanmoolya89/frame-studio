@@ -184,7 +184,7 @@ def motion_blur_samples() -> int:
 
 
 def render_video(html_path: Path, timeline: Timeline, manifest: dict, silent_video: Path,
-                 progress=None) -> None:
+                 progress=None, *, frames=None) -> list:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RenderError("FFmpeg is required to render the video.")
@@ -240,20 +240,22 @@ def render_video(html_path: Path, timeline: Timeline, manifest: dict, silent_vid
             blend = ([] if samples == 1 else
                      ["-vf", f"tmix=frames={samples},select='eq(mod(n\\,{samples})\\,{samples - 1})',"
                              f"setpts=N/({timeline.fps}*TB)", "-r", str(timeline.fps)])
+            total_frames = math.ceil(timeline.duration_ms * timeline.fps / 1000)
+            if frames is None:
+                frames = range(total_frames)
             process = subprocess.Popen(
                 [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-f", "image2pipe",
                  "-vcodec", "png", "-framerate", str(timeline.fps * samples), "-i", "pipe:0",
                  *blend,
-                 "-frames:v", str(math.ceil(timeline.duration_ms * timeline.fps / 1000)),
+                 "-frames:v", str(len(frames)),
                  "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
                  "-pix_fmt", "yuv420p", "-fs", "1073741824",
                  "-movflags", "+faststart", str(silent_video)],
                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=stderr,
             )
-            total_frames = math.ceil(timeline.duration_ms * timeline.fps / 1000)
             canonical = timeline.as_dict()
             frame_ms = 1000 / timeline.fps
-            for frame in range(total_frames):
+            for frame in frames:
                 for sample in range(samples):
                     # Sub-frames span a 180-degree shutter centred on the frame time.
                     offset = (sample / samples - (samples - 1) / (2 * samples)) * 0.5 if samples > 1 else 0
@@ -281,6 +283,11 @@ def render_video(html_path: Path, timeline: Timeline, manifest: dict, silent_vid
                 raise
             raise RenderError(f"Frame rendering failed: {error}") from error
         finally:
+            if process and process.stdin and not process.stdin.closed:
+                try:
+                    process.stdin.close()
+                except BrokenPipeError:
+                    pass
             if stderr:
                 stderr.close()
             browser.close()

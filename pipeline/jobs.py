@@ -46,6 +46,12 @@ class JobStore:
                 error TEXT, parent_id TEXT, attempts INTEGER DEFAULT 0, cancel_requested INTEGER DEFAULT 0,
                 created REAL NOT NULL, started REAL, finished REAL)""")
             db.execute("CREATE INDEX IF NOT EXISTS jobs_status_created ON jobs(status, created)")
+            db.execute("CREATE INDEX IF NOT EXISTS jobs_parent_created ON jobs(parent_id, created)")
+            # Older editor submissions kept their draft link only in the render payload.
+            db.execute("""UPDATE jobs SET parent_id=json_extract(payload, '$.generation_job_id')
+                          WHERE kind='render' AND parent_id IS NULL AND EXISTS (
+                            SELECT 1 FROM jobs AS draft WHERE draft.kind='generate'
+                            AND draft.id=json_extract(jobs.payload, '$.generation_job_id'))""")
 
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=30, isolation_level=None)
@@ -109,6 +115,30 @@ class JobStore:
                     (job["created"],)).fetchone()[0]
         return job
 
+    def video_activity(self) -> list[dict]:
+        """Latest stage of each video that still has a draft or a job to follow."""
+        with self._connect() as db:
+            rows = db.execute("""SELECT * FROM (
+                SELECT id, kind, title, status, parent_id, created,
+                       json_extract(result, '$.draft_status') AS draft_status,
+                       ROW_NUMBER() OVER (PARTITION BY COALESCE(parent_id, id)
+                                          ORDER BY created DESC, rowid DESC) AS position
+                FROM jobs WHERE kind IN ('generate', 'render')
+            ) WHERE position=1 AND (kind='generate' OR status!='complete') ORDER BY created DESC""")
+            return [dict(row) for row in rows]
+
+    def latest_render(self, generation_id: str) -> str | None:
+        with self._connect() as db:
+            row = db.execute("SELECT id FROM jobs WHERE parent_id=? AND kind='render' ORDER BY created DESC LIMIT 1",
+                             (generation_id,)).fetchone()
+            return row[0] if row else None
+
+    def completed_renders(self, generation_id):
+        with self._connect() as db:
+            return [row[0] for row in db.execute(
+                "SELECT id FROM jobs WHERE parent_id=? AND kind='render' AND status='complete' "
+                "ORDER BY created DESC", (generation_id,))]
+
     def list(self, limit: int = 30) -> list[dict]:
         with self._connect() as db:
             rows = db.execute("SELECT * FROM jobs ORDER BY created DESC LIMIT ?", (limit,)).fetchall()
@@ -130,7 +160,7 @@ class JobStore:
 
     def retry(self, job_id: str) -> dict | None:
         job = self.get(job_id, full=True)
-        if job is None or job["status"] not in ("failed", "cancelled"):
+        if job is None or job["kind"] == "painting" or job["status"] not in ("failed", "cancelled"):
             return None
         return self.enqueue(job["kind"], job["payload"], job["title"], job["parent_id"])
 
@@ -139,7 +169,7 @@ class JobStore:
         with self._lock, self._connect() as db:
             requeued = db.execute(
                 "UPDATE jobs SET status='queued', stage='Requeued after restart', progress=0 "
-                "WHERE status='running' AND attempts < ? AND cancel_requested=0", (MAX_ATTEMPTS,)).rowcount
+                "WHERE status='running' AND kind!='painting' AND attempts < ? AND cancel_requested=0", (MAX_ATTEMPTS,)).rowcount
             db.execute("UPDATE jobs SET status='failed', stage='Failed', finished=?, "
                        "error='Interrupted by a server restart.' WHERE status='running'", (time.time(),))
         return requeued

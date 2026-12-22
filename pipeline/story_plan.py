@@ -26,7 +26,7 @@ POSES = ("stand", "point", "wave", "think", "arms_up", "reach", "bow", "pray", "
          "look_up", "sad", "carry", "laugh", "strike", "defend", "lie", "listen", "beckon")
 FACINGS = ("left", "right")
 EXPRESSIONS = ("calm", "happy", "laughing", "sad", "angry", "surprised", "worried", "peaceful", "eyes_closed")
-ACTIONS = ("walk", "run", "pose", "turn", "expression")
+ACTIONS = ("sit", "reach", "push", "walk", "run", "pose", "turn", "expression")
 TRANSITIONS = ("glide", "fade", "cut", "zoom", "whip")
 MUSIC = ("calm", "curious", "uplifting", "tense")
 MAX_CAST, MAX_LOCATIONS, MAX_SHOTS, MAX_BEATS = 6, 8, 30, 6
@@ -36,8 +36,9 @@ _ID = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
 def catalog() -> str:
     return f"""Looks: storybook (warm colour picture book), ink (sumi-e brush on paper: koans, zen, poetry), silhouette (dark figures against glowing skies: myths, legends, epics).
 Cast fields: id (lowercase), name, build {BUILDS}, skin {SKINS}, outfit colour {OUTFITS}, garment {GARMENTS}, hair/headwear {HAIRS}, hair_color {HAIR_COLORS}, beard (bool), prop {PROPS}.
-Location fields: id, kind {KINDS}, time {TIMES}, weather {WEATHER}. Each location is a stretch of one continuous landscape; reuse a location id to return to it.
+Location fields: id, slope (flat, up_left, up_right), kind {KINDS}, time {TIMES}, weather {WEATHER}. Each location is a stretch of one continuous landscape; reuse a location id to return to it.
 Shot fields: cue, location, framing {FRAMINGS}, focus (cast id), transition {TRANSITIONS} (fade = time skip / dream / new day), actors [{{id, x (0 = left edge .. 1 = right edge of the location), pose, facing {FACINGS}, expression, lane (0 front, 1 back)}}], beats [{{at (spoken word or short phrase from this section), actor, action {ACTIONS}, to_x, pose, facing, expression}}].
+For sit, reach and push the spoken phrase marks contact. Use object_id for reach (stationary ground prop) or push (actor's push prop), stage the prop within arm's reach, and give push a to_x destination.
 Poses: {", ".join(POSES)}. Expressions: {", ".join(EXPRESSIONS)}."""
 
 
@@ -46,12 +47,17 @@ def schema() -> dict:
     enum = lambda values: {"type": "string", "enum": list(values)}  # noqa: E731
     actor = {"type": "object", "properties": {"id": s, "x": n, "pose": enum(POSES), "facing": enum(FACINGS),
                                               "expression": enum(EXPRESSIONS), "lane": i}, "required": ["id", "x"]}
-    beat = {"type": "object", "properties": {"at": s, "actor": s, "action": enum(ACTIONS), "to_x": n, "pose": enum(POSES),
+    beat = {"type": "object", "properties": {"at": s, "actor": s, "action": enum(ACTIONS), "object_id": s, "to_x": n, "pose": enum(POSES),
                                              "facing": enum(FACINGS), "expression": enum(EXPRESSIONS)},
             "required": ["at", "actor", "action"]}
+    obj = {"type": "object", "properties": {
+        "id": s, "outline": s, "color": s, "size": n, "x": n,
+        "anchor": enum(("ground", "hand", "push")), "actor": s,
+        "at": s, "to_x": n, "roll": b},
+        "required": ["id", "outline", "color", "size", "x", "anchor"]}
     shot = {"type": "object", "properties": {
         "cue": s, "location": s, "framing": enum(FRAMINGS), "focus": s, "transition": enum(TRANSITIONS),
-        "actors": {"type": "array", "items": actor}, "beats": {"type": "array", "items": beat}},
+        "objects": {"type": "array", "items": obj}, "actors": {"type": "array", "items": actor}, "beats": {"type": "array", "items": beat}},
         "required": ["cue", "location", "framing", "actors"]}
     return {"type": "object", "properties": {
         "look": enum(LOOKS), "music": enum(MUSIC),
@@ -60,8 +66,8 @@ def schema() -> dict:
             "garment": enum(GARMENTS), "hair": enum(HAIRS), "hair_color": enum(HAIR_COLORS), "beard": b,
             "prop": enum(PROPS)}, "required": ["id", "build", "outfit", "garment", "hair"]}},
         "locations": {"type": "array", "items": {"type": "object", "properties": {
-            "id": s, "kind": enum(KINDS), "time": enum(TIMES), "weather": enum(WEATHER)},
-            "required": ["id", "kind", "time"]}},
+            "slope": enum(("flat", "up_right", "up_left")), "id": s, "kind": enum(KINDS), "time": enum(TIMES), "weather": enum(WEATHER)},
+            "required": ["id", "kind", "time", "slope"]}},
         "shots": {"type": "array", "items": shot},
     }, "required": ["look", "cast", "locations", "shots"]}
 
@@ -74,7 +80,88 @@ def _x(value) -> float:
     return min(1.0, max(0.0, float(value))) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.5
 
 
-def validate_story(plan: object, timeline: Timeline) -> dict:
+def _objects(shot, actors, path, errors):
+    objects = []
+    seen = set()
+    entries = shot.get("objects", [])
+    if not isinstance(entries, list):
+        errors.append(f"{path}: objects must be a list.")
+        return objects
+    for obj in entries:
+        if not isinstance(obj, dict) or not isinstance(obj.get("id"), str) or not _ID.fullmatch(obj["id"]) or obj["id"] in seen:
+            errors.append(f"{path}: object needs a unique lowercase id.")
+            continue
+        seen.add(obj["id"])
+        points = str(obj.get("outline", "")).split()
+        if not 3 <= len(points) <= 64 or any(
+            not re.fullmatch(r"(?:100|[0-9]{1,2}),(?:100|[0-9]{1,2})", point) for point in points
+        ) or len(set(points)) < 3:
+            errors.append(f"{path}: {obj['id']} needs a polygon outline of 3-64 x,y points in 0..100.")
+            continue
+        coords = [tuple(map(int, point.split(","))) for point in points]
+        area = sum(x * v - y * u for (x, y), (u, v) in zip(coords, coords[1:] + coords[:1]))
+        if not area:
+            errors.append(f"{path}: {obj['id']} needs a visible filled outline.")
+            continue
+        anchor = obj.get("anchor", "ground")
+        if anchor not in ("ground", "hand", "push") or (anchor != "ground" and obj.get("actor") not in actors):
+            errors.append(f"{path}: {obj['id']} needs a valid anchor and an on-screen actor for contact.")
+            continue
+        size = obj.get("size")
+        if not isinstance(size, (float, int)) or not .05 <= size <= 1.6:
+            errors.append(f"{path}: object size must be 0.05..1.6 actor heights.")
+            continue
+        clean = dict(id=obj["id"], outline=" ".join(points), anchor=anchor, size=size,
+                     color=obj.get("color") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(obj.get("color"))) else "#997654",
+                     x=_x(obj.get("x")), roll=obj.get("roll") is True)
+        if anchor != "ground":
+            clean["actor"] = obj["actor"]
+        elif "to_x" in obj:
+            clean.update(to_x=_x(obj["to_x"]), at=str(obj.get("at", ""))[:60])
+        objects.append(clean)
+    return objects
+
+
+def stage_story(plan, timeline, required_objects, staging):
+    """Complete mechanically recoverable directions before the strict coverage check."""
+    clean = validate_story(plan, timeline, required_objects)
+    locations = {loc["id"]: loc for loc in clean["locations"]}
+    for shot in clean["shots"]:
+        rules = (staging or {}).get(shot["cue"], {})
+        location = locations[shot["location"]]
+        actors = {a["id"]: a for a in shot["actors"]}
+        objects = {o["id"]: o for o in shot["objects"]}
+        for interaction in rules.get("interactions", []):
+            obj = objects.get(interaction["object"], {})
+            if interaction["motion"] != "pushed" or obj.get("anchor") != "push":
+                continue
+            actor = actors[obj["actor"]]
+            moves = [b for b in shot["beats"] if b["actor"] == actor["id"] and b["action"] in ("walk", "run", "push")]
+            if any(abs(b["to_x"] - actor["x"]) > .01 for b in moves):
+                continue
+            step = -.14 if actor["facing"] == "left" else .14
+            target = actor["x"] + step
+            if not 0 <= target <= 1:
+                target = actor["x"] - step
+            if moves:
+                moves[0]["to_x"] = target
+            elif len(shot["beats"]) < MAX_BEATS:
+                shot["beats"].insert(0, {"actor": actor["id"], "action": "walk", "at": "", "to_x": target})
+        if rules.get("incline") and location["slope"] == "flat":
+            # Screen direction is a staging choice. Use the action and narrated direction where available.
+            start = next(c.start_ms for c in timeline.cues if c.id == shot["cue"])
+            end = min((c.start_ms for c in timeline.cues if c.track == "top" and c.start_ms > start),
+                      default=timeline.duration_ms)
+            words = " ".join(c.text for c in timeline.cues if start <= c.start_ms < end).lower()
+            downhill = bool(re.search(r"\b(down|downhill|descend\w*)\b", words))
+            delta = next((b["to_x"] - actors[b["actor"]]["x"] for b in shot["beats"]
+                          if "to_x" in b and b["actor"] in actors),
+                         next((o["to_x"] - o["x"] for o in objects.values() if "to_x" in o), 1))
+            location["slope"] = "up_right" if (delta >= 0) != downhill else "up_left"
+    return validate_story(clean, timeline, required_objects, staging)
+
+
+def validate_story(plan: object, timeline: Timeline, required_objects=None, staging=None) -> dict:
     """Return a normalized story plan or raise PlanError listing every problem.
     Unknown appearance values fall back to defaults; structural problems are errors."""
     if not isinstance(plan, dict):
@@ -106,7 +193,7 @@ def validate_story(plan: object, timeline: Timeline) -> dict:
         if not isinstance(loc, dict) or not isinstance(loc.get("id"), str) or not _ID.fullmatch(loc["id"]):
             errors.append(f"location {index}: id must be lowercase letters, digits or _ (max 24).")
             continue
-        locations.append({"id": loc["id"], "kind": _choice(loc.get("kind"), KINDS, "field"),
+        locations.append({"id": loc["id"], "slope": _choice(loc.get("slope"), ("flat", "up_left", "up_right"), "flat"), "kind": _choice(loc.get("kind"), KINDS, "field"),
                           "time": _choice(loc.get("time"), TIMES, "day"), "weather": _choice(loc.get("weather"), WEATHER, "clear")})
     location_ids = {loc["id"] for loc in locations}
     if len(location_ids) != len(locations):
@@ -149,13 +236,15 @@ def validate_story(plan: object, timeline: Timeline) -> dict:
             if action not in ACTIONS:
                 errors.append(f"{path}.beats[{k}]: action must be one of {', '.join(ACTIONS)}.")
                 continue
-            if action in ("walk", "run") and not isinstance(beat.get("to_x"), (int, float)):
+            if action in ("walk", "run", "push") and not isinstance(beat.get("to_x"), (int, float)):
                 errors.append(f"{path}.beats[{k}]: {action} needs to_x.")
                 continue
             at = beat.get("at")
             clean = {"at": str(at)[:60] if isinstance(at, str) else "", "actor": beat["actor"], "action": action}
-            if action in ("walk", "run"):
+            if action in ("walk", "run", "push"):
                 clean["to_x"] = _x(beat["to_x"])
+            if action in ("reach", "push"):
+                clean["object_id"] = beat.get("object_id")
             if beat.get("pose") in POSES:
                 clean["pose"] = beat["pose"]
             if beat.get("facing") in FACINGS:
@@ -163,13 +252,48 @@ def validate_story(plan: object, timeline: Timeline) -> dict:
             if beat.get("expression") in EXPRESSIONS:
                 clean["expression"] = beat["expression"]
             beats.append(clean)
+        objects = _objects(shot, {a["id"] for a in actors}, path, errors)
+        for beat in beats:
+            action = beat["action"]
+            if action not in ("sit", "reach", "push"):
+                continue
+            if beat["actor"] not in {a["id"] for a in actors}:
+                errors.append(f"{path}: {action} requires an on-screen actor.")
+            if action == "sit":
+                continue
+            prop = next((o for o in objects if o["id"] == beat["object_id"]), None)
+            if action == "reach" and (not prop or prop["anchor"] != "ground" or prop.get("to_x", prop["x"]) != prop["x"]):
+                errors.append(f"{path}: reach needs a stationary ground object_id.")
+            if action == "push" and (not prop or prop["anchor"] != "push" or prop["actor"] != beat["actor"]):
+                errors.append(f"{path}: push needs its actor's push object_id.")
+        missing_objects = set((required_objects or {}).get(cue, [])) - {o["id"] for o in objects}
+        if missing_objects:
+            errors.append(f"{path}: missing narrated objects: {', '.join(sorted(missing_objects))}.")
+        requirements = (staging or {}).get(cue, {})
+        location = next((l for l in locations if l["id"] == shot.get("location")), {})
+        if requirements.get("incline") and location.get("slope", "flat") == "flat":
+            errors.append(f"{path}: narration requires sloping ground.")
+        by_id = {o["id"]: o for o in objects}
+        for interaction in requirements.get("interactions", []):
+            obj = by_id.get(interaction["object"])
+            if not obj:
+                continue  # Reported by the required-object check.
+            motion = interaction["motion"]
+            anchor = {"held": "hand", "pushed": "push", "travels": "ground"}[motion]
+            if obj["anchor"] != anchor or (motion == "travels" and obj.get("to_x", obj["x"]) == obj["x"]):
+                errors.append(f"{path}: {obj['id']} must be staged as {motion}.")
+            if motion == "pushed" and not any(b["actor"] == obj.get("actor") and b["action"] in ("walk", "run", "push")
+                                               for b in beats):
+                errors.append(f"{path}: pushing {obj['id']} needs a movement beat for its actor.")
         focus = shot.get("focus") if shot.get("focus") in cast_ids else (actors[0]["id"] if actors else None)
         if not actors and index == 1:
             errors.append(f"{path}: the first shot needs at least one actor on screen.")
         shots.append({"cue": cue, "location": shot.get("location"), "framing": _choice(shot.get("framing"), FRAMINGS, "medium"),
                       "focus": focus, "transition": _choice(shot.get("transition"), TRANSITIONS, "glide"),
-                      "actors": actors, "beats": beats})
+                      "actors": actors, "beats": beats, "objects": objects})
     missing = [cue for cue in top_ids if cue not in seen]
+    if not missing and [s["cue"] for s in shots] != top_ids:
+        errors.append("Shots must follow top cues in narration order.")
     if missing:
         errors.append(f"Every top cue needs a shot; missing {', '.join(missing)}.")
     if errors:

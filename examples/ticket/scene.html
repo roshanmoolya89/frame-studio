@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>The Runaway Ticket</title>
+<style>
+:root {--fr-headline-case:none;--fr-headline-font:Georgia,serif;--fr-caption-font:Georgia,serif;--fr-accent:#ffca84;--fr-caption-scrim:rgba(15,25,32,.78)}
+body{margin:0;background:#213133}canvas{display:block;width:1080px;height:1920px}
+</style></head><body><canvas width="1080" height="1920" aria-label="A traveler catches a blown ticket with her boot, picks it up, and returns it to the conductor."></canvas>
+<script>
+const ctx = document.querySelector('canvas').getContext('2d');
+const sources = {"platform":"platform.webp","bend":"bend.webp","lift":"lift.webp","rest":"rest.webp","check":"check.webp","ticket":"ticket.webp"};
+const art = {};
+const ready = Promise.all(Object.entries(sources).map(async ([name,src])=>{
+  const img = new Image(); img.src=src; await img.decode(); art[name]=img;
+}));
+const mix=(a,b,u)=>a+(b-a)*u;
+function phase(t,start,end) {
+  const u=Math.min(1,Math.max(0,(t-start)/(end-start)));
+  return u*u*(3-2*u);
+}
+const floor=1340;
+// Registration points in the original half-scale drawing. The rear foot stays planted.
+const poses={
+  wait:{foot:[36,236],hand:[54,99]}, catch:{foot:[50,174],hand:[117,162]},
+  offer:{foot:[34,236],hand:[135,68]}, reach:{foot:[109,258],hand:[9,74]},
+  inspect:{foot:[49,257],hand:[10,74]}
+};
+function hand(name,x,scale){
+  const p=poses[name];return [x+(p.hand[0]-p.foot[0])*scale,floor+(p.hand[1]-p.foot[1])*scale];
+}
+// Each sheet has 17 registered drawings with the rear foot at (216,520).
+const frameWidth=456, frameHeight=528;
+const layer=document.createElement('canvas');
+layer.width=frameWidth;layer.height=frameHeight;
+const paint=layer.getContext('2d');
+function figure(sheet,progress,x,scale,lean,stretch){
+  const sample=Math.max(0,Math.min(16,progress*16));
+  const first=Math.floor(sample), next=Math.min(16,first+1), fraction=sample-first;
+  paint.clearRect(0,0,frameWidth,frameHeight);
+  paint.globalCompositeOperation='lighter';
+  for(const [frame,weight] of [[first,1-fraction],[next,fraction]]){
+    if(!weight) continue;
+    paint.globalAlpha=weight;
+    paint.drawImage(art[sheet],frame%5*frameWidth,Math.floor(frame/5)*frameHeight,
+      frameWidth,frameHeight,0,0,frameWidth,frameHeight);
+  }
+  ctx.save();ctx.translate(x,floor);ctx.rotate(lean);ctx.scale(scale/2,scale/2*stretch);
+  ctx.drawImage(layer,-216,-520);ctx.restore();
+}
+function transformPoint(point,pivot,lean,stretch){
+  const dx=point[0]-pivot,dy=(point[1]-floor)*stretch;
+  return [pivot+dx*Math.cos(lean)-dy*Math.sin(lean),floor+dx*Math.sin(lean)+dy*Math.cos(lean)];
+}
+function contactShadow(x,r) {
+  ctx.save();ctx.translate(x,floor+3);ctx.scale(r,14);
+  const wash=ctx.createRadialGradient(0,0,0,0,0,1);
+  wash.addColorStop(0,'rgba(35,25,28,.47)');wash.addColorStop(1,'rgba(35,25,28,0)');
+  ctx.fillStyle=wash;ctx.fillRect(-1,-1,2,2);ctx.restore();
+}
+function drawTicket(x,y,angle,tilt){
+  ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(1,tilt);ctx.drawImage(art.ticket,-40,-21,80,42);ctx.restore();
+}
+function draw(t) {
+  ctx.drawImage(art.platform,0,0,1080,1920);
+  const womanX=305, manX=859, womanScale=2.86, manScale=2.60;
+  const bend=phase(t,3.22,4.58), rise=phase(t,4.90,6.32);
+  const inspect=phase(t,6.92,8.25), rest=phase(t,7.30,8.76);
+  // Small weight shifts precede the large movements and settle around a planted foot.
+  const womanLean=.012*Math.sin(t*1.35)-.026*Math.sin(Math.PI*bend)+.016*Math.sin(Math.PI*rise);
+  const manLean=-.014*Math.sin(t*1.10)+.021*Math.sin(Math.PI*inspect);
+  const womanStretch=1+.003*Math.sin(t*2)-.012*Math.sin(Math.PI*bend);
+  const manStretch=1+.003*Math.sin(t*1.70);
+  const palm=(pose,pivot,scale,lean,stretch)=>transformPoint(hand(pose,pivot,scale),pivot,lean,stretch);
+  const dipHand=palm('catch',womanX,womanScale,womanLean,womanStretch);
+  const offerHand=palm('offer',womanX,womanScale,womanLean,womanStretch);
+  const receiveHand=palm('reach',manX,manScale,manLean,manStretch);
+  const readHand=palm('inspect',manX,manScale,manLean,manStretch);
+  const pinned=[hand('catch',womanX,womanScale)[0]+43,floor-10];
+  const gust=phase(t,.55,3.05);
+  let x,y,rotation,tilt=1;
+  if(t<3.05){
+    x=mix(receiveHand[0]+12,pinned[0],gust)-270*Math.sin(Math.PI*gust);
+    y=mix(receiveHand[1]-10,pinned[1],gust)-105*Math.sin(Math.PI*gust)+47*Math.sin(4*Math.PI*gust);
+    rotation=.15*Math.cos(Math.PI*gust)+.85*Math.sin(3*Math.PI*gust);
+    tilt=1-.7*Math.pow(Math.sin(4*Math.PI*gust),2);
+  }else if(t<4.90) {
+    const pickup=phase(t,4.56,4.90);
+    x=mix(pinned[0],dipHand[0]+13,pickup);y=mix(pinned[1],dipHand[1]-4,pickup);rotation=mix(-.15,-.32,pickup);
+  }else if(t<6.92){
+    const pass=phase(t,6.32,6.92);
+    x=mix(mix(dipHand[0]+13,offerHand[0]+12,rise),receiveHand[0]+9,pass);
+    y=mix(mix(dipHand[1]-4,offerHand[1]-12,rise),receiveHand[1]-10,pass);
+    rotation=mix(-.32,.12,rise);
+  }else {
+    x=mix(receiveHand[0]+9,readHand[0]+12,inspect);
+    y=mix(receiveHand[1]-10,readHand[1]-15,inspect);
+    rotation=mix(.12,-.45,inspect);
+  }
+  contactShadow(womanX+64,141);contactShadow(manX-20,95);
+  const underBoot=t>=2.75 && t<4.75;
+  if(underBoot) drawTicket(x,y,rotation,tilt);
+  if(t<4.90) figure('bend',bend,womanX,womanScale,womanLean,womanStretch);
+  else if(t<7.30) figure('lift',rise,womanX,womanScale,womanLean,womanStretch);
+  else figure('rest',rest,womanX,womanScale,womanLean,womanStretch);
+  figure('check',inspect,manX,manScale,manLean,manStretch);
+  if(!underBoot) drawTicket(x,y,rotation,tilt);
+}
+window.animation={durationMs:9800,async renderAt(ms){await ready;draw(Math.max(0,Math.min(ms,9800))/1000)}};
+window.animation.renderAt(0);
+</script></body></html>

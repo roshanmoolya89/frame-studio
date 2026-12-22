@@ -87,6 +87,48 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(metadata["generation_mode"], "plan")
         self.assertEqual(metadata["scene_plan"]["scenes"][0]["data"]["items"][1]["icon"], "sparkles")
 
+    @patch.dict("os.environ", {"GENERATION_MODE": "freeform", "VISION_REVIEW": "0"})
+    def test_explicit_art_styles_select_their_renderer_and_persist_the_choice(self):
+        from tests.test_story import SHORT
+        routes = {"painting": ("pipeline.painting.paint_story", "story"),
+                  "abstract": ("pipeline.generate._story_html", "story"),
+                  "informative": ("pipeline.generate._plan_html", "explainer")}
+        for style, (renderer, expected_format) in routes.items():
+            with self.subTest(style=style), patch("pipeline.generate._gemini_json", return_value=json.dumps(SHORT)), \
+                    patch(renderer, return_value=({"shots": []}, HTML)) as render:
+                brief = GenerationBrief("A traveler returns a ticket", "", "", 15, "", "", style=style)
+                _, html, metadata = generate_video_inputs(brief, "gemini-test", "test-provider-key")
+                render.assert_called_once()
+                self.assertEqual(html, HTML)
+                self.assertEqual((metadata["video_format"], metadata["art_style"]), (expected_format, style))
+                self.assertEqual(metadata["brief"]["style"], style)
+
+    @patch.dict("os.environ", {"GENERATION_MODE": "plan"})
+    def test_neon_uses_word_timed_linework_in_plan_mode(self):
+        brief = GenerationBrief("How a tuning fork makes sound", "", "", 15, "", "", style="neon")
+        outputs = [json.dumps(TIMELINE), json.dumps({"html": HTML})]
+        with patch("pipeline.generate._gemini_json", side_effect=outputs) as generate:
+            _, html, metadata = generate_video_inputs(brief, "gemini-test", "test-provider-key")
+        self.assertIn("#fr-stage .fr-bg-base", html)
+        self.assertLess(html.index("window.Neon ="), html.index("window.animation ="))
+        self.assertIn("Neon.subject", generate.call_args_list[1].args[2])
+        self.assertEqual(metadata["art_style"], "neon")
+        self.assertEqual(metadata["video_format"], "explainer")
+        self.assertEqual(metadata["generation_mode"], "freeform")
+        self.assertIn("Neon linework direction", generate.call_args_list[1].args[2])
+
+    @patch.dict("os.environ", {"GENERATION_MODE": "plan"})
+    def test_paper_cut_authors_a_story_from_broad_visual_beats(self):
+        brief = GenerationBrief("Sisyphus", "", "", 15, "", "", style="paper-cut")
+        outputs = [json.dumps(TIMELINE), json.dumps({"html": HTML})]
+        with patch("pipeline.generate._gemini_json", side_effect=outputs) as generate:
+            _, _, metadata = generate_video_inputs(brief, "gemini-test", "test-provider-key")
+        self.assertIn("recognize in silhouette", generate.call_args_list[0].args[2])
+        self.assertIn("Paper Cut direction", generate.call_args_list[1].args[2])
+        self.assertEqual(metadata["video_format"], "story")
+        self.assertEqual(metadata["art_style"], "paper-cut")
+        self.assertEqual(metadata["brief"]["style"], "paper-cut")
+
     def test_plan_mode_reports_invalid_plans_for_retry(self):
         bad = {"theme": "ocean", "scenes": [{"cue": "nope", "template": "bars", "placement": "right", "data": {}}]}
         outputs = iter([json.dumps(TIMELINE), json.dumps(bad)])

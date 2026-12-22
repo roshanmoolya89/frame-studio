@@ -62,8 +62,8 @@
     bow: { lean: 58, head: 12, saF: -30, seF: 20, saB: -40, seB: 20 },
     pray: { saF: 35, seF: 112, saB: 35, seB: 112, head: 6 },
     kneel: { haF: 88, kF: 88, haB: 0, kB: 92, saF: 15, seF: 30, lean: 4 },
-    sit: { haF: 88, kF: 6, haB: 84, kB: 6, lean: -4, saF: 25, seF: 30, saB: -10, sit: 1 },
-    meditate: { haF: 82, kF: 152, haB: 78, kB: 156, saF: 22, seF: 62, saB: 22, seB: 62, sit: 1, head: 4 },
+    sit: { haF: 79, kF: 45, haB: 98, kB: 85, lean: -4, saF: 25, seF: 30, saB: -10, sit: 1 },
+    meditate: { haF: 78, kF: 157, haB: -64, kB: -143, saF: 22, seF: 62, saB: 22, seB: 62, sit: 1, head: 4 },
     crouch: { haF: 75, kF: 125, haB: 55, kB: 120, lean: 32, saF: 45, seF: 40, saB: 30, seB: 40 },
     look_up: { head: -32, lean: -8, saF: 4, saB: -4 },
     sad: { head: 30, lean: 14, saF: -2, seF: 4, saB: 2, seB: 4 },
@@ -92,7 +92,7 @@
     const stroke = paper ? '#26221d' : 'none', sw = paper ? 4 : 0;
     const L = { torso: H * .33, neck: H * .045, upper: H * .19, fore: H * .17, thigh: H * .245, shin: H * .235, headR: H * .085 * b.head, shW: H * .17 * b.sh, hipW: H * .15 };
     const limbW = { arm: H * .058, leg: H * .072 };
-    const g = svg('g', {}, parent);
+    const g = svg('g', { 'data-actor': spec.id }, parent);
     const shadow = svg('ellipse', { cx: 0, cy: 6, rx: H * .17, ry: H * .025, fill: 'rgba(0,0,0,0.22)' }, g);
     const body = svg('g', {}, g);
     const line = (color, width) => svg('line', { stroke: color, 'stroke-width': width, 'stroke-linecap': 'round' }, body);
@@ -123,26 +123,30 @@
     const cheek = !ink && !paper ? svg('circle', { r: L.headR * .16, fill: '#e07a6a', opacity: .25 }, head) : null;
     const armF = { u: line(paper ? '#26221d' : cloth, limbW.arm + sw), f: line(paper ? '#26221d' : (longSleeve ? cloth : skin), limbW.arm * .9 + sw), h: outlined('circle', { r: H * .032, fill: skin }) };
     if (paper) { armF.u2 = line(cloth, limbW.arm - sw); armF.f2 = line(cloth, limbW.arm * .9 - sw); }
+    armF.h.setAttribute('data-joint', 'hand');
+    legF.t.setAttribute('data-joint', 'thigh');
+    legF.foot.setAttribute('data-joint', 'foot');
     const prop = makeProp(body, spec.prop, H, look);
 
     const setLine = (n, a, c) => { n.setAttribute('x1', a.x.toFixed(1)); n.setAttribute('y1', a.y.toFixed(1)); n.setAttribute('x2', c.x.toFixed(1)); n.setAttribute('y2', c.y.toFixed(1)); };
     const vec = (o, a, len) => ({ x: o.x + Math.sin(rad(a)) * len, y: o.y + Math.cos(rad(a)) * len });
 
+    let handPosition;
     function update(st) {
       const p = st.pose;
       const lean = p.lean + (b.lean || 0) * (1 - p.sit);
       const hip = { x: 0, y: 0 };
       const up = { x: Math.sin(rad(lean)), y: -Math.cos(rad(lean)) };
       const sh = { x: hip.x + up.x * L.torso, y: hip.y + up.y * L.torso + st.breath };
-      const kneeF = vec(hip, p.haF, L.thigh), ankF = vec(kneeF, p.haF - p.kF, L.shin);
-      const kneeB = vec(hip, p.haB, L.thigh), ankB = vec(kneeB, p.haB - p.kB, L.shin);
-      let lowest = Math.max(ankF.y, ankB.y) + H * .02;
-      if (p.sit > 0) lowest = lerp(lowest, Math.max(hip.y + H * .03, kneeF.y + H * .02 * 0), p.sit);
+      const frontHip = { x: H * .035, y: 0 }, backHip = { x: -H * .035, y: 0 };
+      const kneeF = vec(frontHip, p.haF, L.thigh), ankF = vec(kneeF, p.haF - p.kF, L.shin);
+      const kneeB = vec(backHip, p.haB, L.thigh), ankB = vec(kneeB, p.haB - p.kB, L.shin);
+      const lowest = Math.max(ankF.y, ankB.y, kneeF.y, kneeB.y, hip.y) + H * .022;
       const dy = -lowest;
       const T = q => ({ x: q.x, y: q.y + dy });
       const H2 = T(hip), S2 = T(sh), KF = T(kneeF), AF = T(ankF), KB = T(kneeB), AB = T(ankB);
       // legs and feet
-      for (const [leg, K, Ak] of [[legF, KF, AF], [legB, KB, AB]]) { setLine(leg.t, H2, K); setLine(leg.s, K, Ak); if (leg.t2) { setLine(leg.t2, H2, K); setLine(leg.s2, K, Ak); } }
+      for (const [leg, origin, K, Ak] of [[legF, T(frontHip), KF, AF], [legB, T(backHip), KB, AB]]) { setLine(leg.t, origin, K); setLine(leg.s, K, Ak); if (leg.t2) { setLine(leg.t2, origin, K); setLine(leg.s2, K, Ak); } }
       for (const [leg, a] of [[legF, AF], [legB, AB]]) { leg.foot.setAttribute('cx', (a.x + H * .03).toFixed(1)); leg.foot.setAttribute('cy', a.y.toFixed(1)); }
       // torso / garment
       const perp = { x: Math.cos(rad(lean)), y: Math.sin(rad(lean)) };
@@ -172,17 +176,35 @@
       // arms (relative to torso)
       for (const [arm, sa, se] of [[armB, p.saB, p.seB], [armF, p.saF, p.seF]]) {
         const shoulder = { x: S2.x + perp.x * (arm === armF ? L.shW * .15 : -L.shW * .15), y: S2.y + H * .02 };
-        const elbow = vec(shoulder, lean + sa, L.upper), hand = vec(elbow, lean + sa + se, L.fore);
+        let elbow = vec(shoulder, lean + sa, L.upper), hand = vec(elbow, lean + sa + se, L.fore);
+        if (st.contact && Math.abs(st.facing) > .1) {
+          // Two-link arm aimed at the near surface, with a small bend left in the elbow.
+          const scale = 1 - st.lane * .12;
+          const weight = st.contact.weight ?? 1;
+          const goalX = (st.contact.x - st.x) / (st.facing * scale) - shoulder.x;
+          const goalY = (st.contact.y - st.ground + st.lane * 46) / scale - shoulder.y;
+          const dx = lerp(hand.x - shoulder.x, goalX, weight);
+          const dy = lerp(hand.y - shoulder.y, goalY, weight);
+          const distance = clamp(Math.hypot(dx, dy), Math.abs(L.upper - L.fore) + 1, L.upper + L.fore - .1);
+          const direction = Math.atan2(dy, dx);
+          const bend = Math.acos(clamp((L.upper ** 2 + distance ** 2 - L.fore ** 2) / (2 * L.upper * distance), -1, 1));
+          elbow = { x: shoulder.x + L.upper * Math.cos(direction + bend), y: shoulder.y + L.upper * Math.sin(direction + bend) };
+          hand = { x: shoulder.x + distance * Math.cos(direction), y: shoulder.y + distance * Math.sin(direction) };
+        }
         setLine(arm.u, shoulder, elbow); setLine(arm.f, elbow, hand);
         if (arm.u2) { setLine(arm.u2, shoulder, elbow); setLine(arm.f2, elbow, hand); }
         arm.h.setAttribute('cx', hand.x.toFixed(1)); arm.h.setAttribute('cy', hand.y.toFixed(1));
+        if (arm === armF) {
+          const scale = 1 - st.lane * .12;
+          handPosition = { x: st.x + hand.x * st.facing * scale, y: (st.ground ?? G) - st.lane * 46 + hand.y * scale };
+        }
         if (arm === armF && prop) prop.place(hand, lean + sa + se, H2.y);
       }
       // whole body: facing (turns squash through 0), lying down
       const lie = p.lie;
       body.setAttribute('transform', `scale(${st.facing.toFixed(3)} 1)` + (lie > 0 ? ` translate(${(-H * .45 * lie).toFixed(1)} 0) rotate(${(-90 * lie).toFixed(1)} 0 ${(-H * .03).toFixed(1)}) translate(0 ${(H * .05 * lie).toFixed(1)})` : ''));
       shadow.setAttribute('rx', (H * (.17 + .35 * lie)).toFixed(1));
-      g.setAttribute('transform', `translate(${st.x.toFixed(1)} ${(G + st.lane * -46).toFixed(1)}) scale(${(1 - st.lane * .12).toFixed(3)})`);
+      g.setAttribute('transform', `translate(${st.x.toFixed(1)} ${((st.ground ?? G) + st.lane * -46).toFixed(1)}) scale(${(1 - st.lane * .12).toFixed(3)})`);
       g.style.opacity = st.visible ? '1' : '0';
     }
 
@@ -222,7 +244,7 @@
       if (beard) beard.setAttribute('d', `M${-r * .1} ${r * .35} Q${r * .3} ${r * 1.6} ${r * .95} ${r * .5} Q${r * .7} ${r * .7} ${r * .3} ${r * .55} Z`);
     })();
 
-    return { g, update, setFace, H, spec };
+    return { g, update, setFace, H, spec, get hand() { return handPosition; } };
   }
 
   function makeProp(parent, kind, H, look) {
@@ -381,6 +403,33 @@
     const locations = (plan.locations || []).map((l, i) => Object.assign({ index: i }, l));
     const locById = Object.fromEntries(locations.map(l => [l.id, l]));
     const locX = (loc, fx) => loc.index * LOC_W + 260 + clamp(fx ?? .5) * (LOC_W - 520);
+    const groundAt = (loc, x) => {
+      const fraction = clamp(x / LOC_W - loc.index);
+      const rise = loc.slope === 'up_right' ? fraction : loc.slope === 'up_left' ? 1 - fraction : 0;
+      return G - rise * 540;
+    };
+    // Rotate the actual polygon and rest its lowest vertex against the local terrain.
+    function groundObject(obj, points, loc, x, lane, angle) {
+      const size = obj.size * BASE_H;
+      const cos = Math.cos(rad(angle)), sin = Math.sin(rad(angle));
+      const vertices = points.map(([px, py]) => ({
+        x: x + (px * cos - py * sin) * size,
+        y: (px * sin + py * cos) * size
+      }));
+      const y = Math.min(...vertices.map(v => groundAt(loc, v.x) - lane * 46 - v.y));
+      return { x, y, angle, vertices };
+    }
+    function contactPoint(placement, facing, preferredY) {
+      const { vertices, y } = placement;
+      const ys = vertices.map(v => v.y);
+      const height = clamp(preferredY - y, Math.min(...ys) + .01, Math.max(...ys) - .01);
+      const edges = [];
+      vertices.forEach((a, k) => {
+        const b = vertices[(k + 1) % vertices.length];
+        if ((a.y <= height) !== (b.y <= height)) edges.push(lerp(a.x, b.x, (height - a.y) / (b.y - a.y)));
+      });
+      return { x: facing < 0 ? Math.max(...edges) : Math.min(...edges), y: y + height };
+    }
     const shots = plan.shots || [];
     const cast = plan.cast || [];
     let ctxRef = null, timelineRef = null, compiled = null;
@@ -412,14 +461,16 @@
         (shot.beats || []).forEach((b, k) => {
           const t = findAt(b.at, s0, s1) ?? lerp(s0, s1, (k + 1) / ((shot.beats || []).length + 1));
           if (!events[b.actor]) return;
-          events[b.actor].push({ t: clamp(t, s0, s1 - 200), type: b.action, x: b.to_x !== undefined ? locX(loc, b.to_x) : undefined, pose: b.pose, facing: b.facing === 'left' ? -1 : b.facing === 'right' ? 1 : undefined, expr: b.expression });
+          const contact = ['sit', 'reach', 'push'].includes(b.action);
+          events[b.actor].push({ t: clamp(t, s0, contact ? s1 - 1 : Math.max(s0, s1 - 200)),
+            start: s0, end: s1, objectId: b.object_id, type: b.action, x: b.to_x !== undefined ? locX(loc, b.to_x) : undefined, pose: b.pose, facing: b.facing === 'left' ? -1 : b.facing === 'right' ? 1 : undefined, expr: b.expression });
         });
       });
       for (const list of Object.values(events)) list.sort((a, b) => a.t - b.t);
       // Replay each actor's events into a time-indexed track (positions, pose changes, facing changes).
       const tracks = {};
       for (const c of cast) {
-        const tr = { moves: [], poses: [{ at: -1, pose: 'stand' }], faces: [{ at: -1, f: 1 }], exprs: [{ at: -1, e: 'calm' }], lanes: [{ at: -1, l: 0 }], places: [], first: null };
+        const tr = { actions: [], moves: [], poses: [{ at: -1, pose: 'stand' }], faces: [{ at: -1, f: 1 }], exprs: [{ at: -1, e: 'calm' }], lanes: [{ at: -1, l: 0 }], places: [], first: null };
         let x = null, loc = null, busyUntil = 0;
         const moveTo = (t, to, gait) => {
           const from = x; const speed = gait === 'run' ? 560 : 250;
@@ -434,6 +485,14 @@
             if (loc === ev.loc && x !== null && Math.abs(ev.x - x) > 60) { const done = moveTo(ev.t, ev.x, 'walk'); tr.poses.push({ at: done, pose: ev.pose }); tr.faces.push({ at: done, f: ev.facing }); }
             else { tr.places.push({ t: ev.t, x: ev.x }); x = ev.x; tr.poses.push({ at: ev.t, pose: ev.pose, snap: loc !== ev.loc }); tr.faces.push({ at: ev.t, f: ev.facing, snap: true }); }
             loc = ev.loc; tr.exprs.push({ at: ev.t, e: ev.expr }); tr.lanes.push({ at: ev.t, l: ev.lane });
+          } else if (['sit', 'reach', 'push'].includes(ev.type)) {
+            const contact = Math.max(ev.t, busyUntil);
+            if (contact >= ev.end) continue;
+            const start = Math.max(ev.start, busyUntil, contact - 680);
+            tr.actions.push({ type: ev.type, start, contact, end: ev.end, objectId: ev.objectId });
+            if (ev.type === 'push' && x !== null && ev.x !== undefined) {
+              moveTo(contact, ev.x, 'walk');
+            }
           } else if ((ev.type === 'walk' || ev.type === 'run') && ev.x !== undefined && x !== null) {
             const done = moveTo(Math.max(ev.t, busyUntil), ev.x, ev.type);
             tr.poses.push({ at: done, pose: ev.pose || 'stand' });
@@ -463,24 +522,35 @@
         const listed = (shot.actors || []).filter(a => tracks[a.id]);
         const focusId = shot.focus && tracks[shot.focus] ? shot.focus : listed[0]?.id;
         const xs = shot.framing === 'close' || !listed.length ? (focusId ? [locX(loc, (listed.find(a => a.id === focusId) || {}).x ?? .5)] : [locX(loc, .5)]) : listed.map(a => locX(loc, a.x));
+        const objects = shot.objects || [];
+        for (const obj of objects) {
+          if (obj.anchor === 'ground') {
+            xs.push(locX(loc, obj.x));
+            if (obj.to_x !== undefined) xs.push(locX(loc, obj.to_x));
+          } else {
+            const owner = listed.find(a => a.id === obj.actor);
+            if (owner) xs.push(locX(loc, owner.x) + (owner.facing === 'left' ? -1 : 1) * BASE_H * obj.size / 2);
+          }
+        }
         // Medium and wide shots widen to fit everyone on screen, including where they walk to.
         let zoom = fr.zoom;
-        if (shot.framing !== 'close' && listed.length) {
+        if ((shot.framing !== 'close' || objects.length) && xs.length) {
           for (const a of listed) for (const m of tracks[a.id].moves) if (m.t0 >= s0 - 1 && m.t0 < s1) xs.push(m.to);
-          const span = Math.max(...xs) - Math.min(...xs) + BASE_H * 1.0;
+          const span = Math.max(...xs) - Math.min(...xs) + BASE_H * Math.max(1, ...objects.map(o => o.size));
           zoom = Math.max(.42, Math.min(fr.zoom, 1080 * .9 / span));
         }
         const cx = clamp((Math.min(...xs) + Math.max(...xs)) / 2, loc.index * LOC_W + 300, (loc.index + 1) * LOC_W - 300);
         const focusH = focusId ? BASE_H * (BUILDS[(cast.find(c => c.id === focusId) || {}).build]?.h || 1) : BASE_H;
         const groundScreen = shot.framing === 'close' ? 960 + focusH * .55 * zoom : fr.ground;
-        const cy = G - (groundScreen - 960) / zoom;
+        const cy = groundAt(loc, cx) - (groundScreen - 960) / zoom;
         const follow = [];
-        if (focusId && shot.framing === 'close') {
+        if (focusId && shot.framing === 'close' && !objects.length) {
           for (const m of tracks[focusId].moves) if (m.t0 >= s0 - 1 && m.t0 < s1 && Math.abs(m.to - m.from) > 200) {
             follow.push({ at: m.t0 - s0, x: 540 + (m.to - cx) * zoom, y: 960, zoom: 1, ms: m.t1 - m.t0, ease: 'inOutSine' });
           }
         }
-        return { at: { x: cx, y: cy, scale: 1 / zoom }, follow, s0, s1, loc };
+        const objectStarts = objects.map(o => findAt(o.at, s0, s1) ?? s0);
+        return { at: { x: cx, y: cy, scale: 1 / zoom }, follow, s0, s1, loc, objectStarts };
       });
       return { tracks, cameras, xAt, startOf, endOf };
     }
@@ -516,13 +586,35 @@
         const col = look === 'storybook' ? (GROUNDS[loc.kind] || GROUNDS.field) : look === 'ink' ? '#e2d9c6' : 'var(--st-ink)';
         [[0, 0], [.12, 1], [.88, 1], [1, 0]].forEach(([o, a]) => svg('stop', { offset: o, 'stop-color': col, 'stop-opacity': a }, grad));
         svg('rect', { x: loc.index * LOC_W - 300, y: G, width: LOC_W + 600, height: 2400, fill: `url(#${gid})` }, groundG);
-        if (look === 'ink') svg('line', { x1: loc.index * LOC_W - 300, y1: G, x2: (loc.index + 1) * LOC_W + 300, y2: G, stroke: '#26221d', 'stroke-width': 4, opacity: .7 }, groundG);
+        if (loc.slope && loc.slope !== 'flat') {
+          const left = loc.index * LOC_W, right = left + LOC_W;
+          svg('path', { d: `M${left} ${G} L${left} ${groundAt(loc, left)} L${right} ${groundAt(loc, right)} L${right} ${G} Z`, fill: col, stroke: 'var(--st-mid)', 'stroke-width': 4 }, groundG);
+        } else if (look === 'ink') svg('line', { x1: loc.index * LOC_W - 300, y1: G, x2: (loc.index + 1) * LOC_W + 300, y2: G, stroke: '#26221d', 'stroke-width': 4, opacity: .7 }, groundG);
       });
       const updaters = [];
       const avoidAt = id => shots.filter(sh => sh.location === id).flatMap(sh => [...(sh.actors || []).map(a => a.x), ...(sh.beats || []).filter(b => b.to_x !== undefined).map(b => b.to_x)]).map(fx => locX(locById[id], fx));
-      locations.forEach(loc => scenery({ back, front, mid, updaters, avoid: avoidAt(loc.id) }, loc, loc.index, look, FR.rng(`${plan.seed || 11}:${loc.id}`)));
+      locations.forEach(loc => {
+        const left = loc.index * LOC_W;
+        const gradient = (groundAt(loc, left + LOC_W) - groundAt(loc, left)) / LOC_W;
+        const transform = `matrix(1 ${gradient} 0 1 0 ${groundAt(loc, left) - G - gradient * left})`;
+        scenery({ back: svg('g', { transform }, back), front: svg('g', { transform }, front),
+          mid, updaters, avoid: avoidAt(loc.id) }, loc, loc.index, look, FR.rng(`${plan.seed || 11}:${loc.id}`));
+      });
       // cast
       const actors = cast.map(c => makeActor(actorsG, c, look));
+      const objectLayers = shots.map(shot => {
+        const layer = svg('g', {}, worldSvg);
+        worldSvg.insertBefore(layer, actorsG);
+        const nodes = (shot.objects || []).map(obj => {
+          const group = svg('g', { 'data-object': obj.id }, layer);
+          svg('polygon', { points: obj.outline, fill: look === 'ink' ? '#cfc5b2' : obj.color,
+            stroke: look === 'silhouette' ? '#cfbfaa' : '#332e28', 'stroke-width': 2, 'stroke-linejoin': 'round' }, group);
+          return group;
+        });
+        const outlines = (shot.objects || []).map(obj => obj.outline.split(' ').map(pair =>
+          pair.split(',').map(value => Number(value) / 100 - .5)));
+        return { layer, nodes, outlines };
+      });
       // weather + light (screen space overlay)
       const tint = el('div', { style: 'position:absolute;inset:0;mix-blend-mode:multiply' }, ctx.overlay);
       const weather = svg('svg', { width: 1080, height: 1920, style: 'position:absolute;inset:0' }, ctx.overlay);
@@ -574,6 +666,7 @@
         fade.style.opacity = f.toFixed(3);
         for (const u of updaters) u(t, wind);
         // actors
+        const placements = [];
         cast.forEach((spec, k) => {
           const tr = c.tracks[spec.id], actor = actors[k];
           if (tr.first === null || t < tr.first - 1) { actor.update({ x: -9999, pose: poseOf('stand'), facing: 1, breath: 0, lane: 0, visible: false }); return; }
@@ -582,8 +675,27 @@
           // pose: blend between the last two pose keys
           let pi = 0; while (pi + 1 < tr.poses.length && tr.poses[pi + 1].at <= t) pi++;
           const cur = tr.poses[pi], prev = tr.poses[Math.max(0, pi - 1)];
-          const pp = cur.snap ? 1 : easeIO(clamp((t - cur.at) / 550));
-          let pose = blendPose(poseOf(prev.pose), poseOf(cur.pose), pp);
+          const seatChange = poseOf(cur.pose).sit !== poseOf(prev.pose).sit;
+          const pp = cur.snap ? 1 : easeIO(clamp((t - cur.at) / (seatChange ? 950 : 550)));
+          const before = poseOf(prev.pose), after = poseOf(cur.pose);
+          let pose = blendPose(before, after, pp);
+          if (seatChange && !cur.snap) {
+            const backProgress = easeIO(clamp((t - cur.at - 130) / 820));
+            pose.haB = lerp(before.haB, after.haB, backProgress);
+            pose.kB = lerp(before.kB, after.kB, backProgress);
+          }
+          const action = tr.actions.findLast(a => t >= a.start && t < a.end &&
+            !(cur.at > a.contact || (mv && mv.t0 > a.contact)));
+          const phase = !action ? 0 : t >= action.contact ? 1 :
+            clamp((t - action.start) / (action.contact - action.start));
+          if (action?.type === 'sit') {
+            // Thigh and shin rotate in opposite directions around a planted ankle.
+            const bend = 69 * easeIO(phase);
+            const knee = bend + Math.asin(.245 / .235 * Math.sin(rad(bend))) * 180 / Math.PI;
+            pose = { ...pose, haF: bend, haB: bend, kF: knee, kB: knee,
+              sit: phase, lean: 18 * Math.sin(Math.PI * phase), saF: 32, saB: 24 };
+          }
+          if (action?.type === 'reach') pose = blendPose(pose, poseOf('reach'), easeIO(phase));
           if (mv) {
             const run = mv.gait === 'run', dist = Math.abs(x - mv.from);
             const ph = dist / (actor.H * (run ? .8 : .52)) * Math.PI;
@@ -602,8 +714,64 @@
           let li = 0; while (li + 1 < tr.lanes.length && tr.lanes[li + 1].at <= t) li++;
           const breath = Math.sin(t / 900 + k) * 2.2;
           const blink = ((t + k * 1300) % 3900) < 130;
-          actor.update({ x, pose, facing, breath, lane: tr.lanes[li].l, visible: true });
+          const objects = shots[i].objects || [];
+          const index = objects.findIndex(o => action?.objectId ? o.id === action.objectId :
+            o.actor === spec.id && o.anchor !== 'ground');
+          const contact = objects[index];
+          const lane = tr.lanes[li].l;
+          const loc = locations[clamp(Math.floor(x / LOC_W), 0, locations.length - 1)];
+          const ground = groundAt(loc, x);
+          let target;
+          if (action?.type === 'reach' && contact) {
+            const placement = groundObject(contact, objectLayers[i].outlines[index], loc,
+              locX(curL, contact.x), 0, 0);
+            target = contactPoint(placement, facing, ground - actor.H * .61);
+            target.weight = easeIO(phase);
+          } else if (contact) {
+            const push = contact.anchor === 'push';
+            Object.assign(pose, push ? { lean: 20, saF: 50, saB: 48, seF: 8, seB: 12 } :
+              { saF: 24, seF: 55 });
+            if (push) {
+              const size = contact.size * BASE_H;
+              const distance = x - locX(loc, shots[i].actors.find(a => a.id === spec.id).x);
+              const angle = contact.roll ? distance / (size / 2) * 180 / Math.PI : 0;
+              const center = x + facing * (actor.H * .29 * (1 - lane * .12) + size / 2);
+              const placement = groundObject(contact, objectLayers[i].outlines[index], loc, center, lane, angle);
+              placements[index] = placement;
+              const low = clamp(1 - size / (actor.H * .72));
+              pose.haF += low * 65;
+              pose.kF += low * 110;
+              pose.haB += low * 45;
+              pose.kB += low * 100;
+              target = contactPoint(placement, facing, ground - lane * 46 - actor.H * (.67 - low * .3));
+              const planned = tr.actions.find(a => a.type === 'push' && a.objectId === contact.id &&
+                a.end === c.cameras[i].s1);
+              if (planned && t < planned.contact) {
+                target.weight = action === planned ? easeIO(phase) : 0;
+                pose = blendPose(poseOf('stand'), pose, target.weight);
+              }
+            }
+          }
+          actor.update({ x, pose, facing, breath, ground, lane, contact: target, visible: true });
           actor.setFace(tr.exprs[ei].e, blink, 0);
+        });
+        objectLayers.forEach(({ layer }, index) => { layer.style.display = index === i ? '' : 'none'; });
+        (shots[i].objects || []).forEach((obj, k) => {
+          const size = obj.size * BASE_H, start = locX(curL, obj.x);
+          const camera = c.cameras[i], at = camera.objectStarts[k];
+          const progress = easeIO(clamp((t - at) / Math.max(1, camera.s1 - at - 100)));
+          let x = lerp(start, locX(curL, obj.to_x ?? obj.x), progress);
+          let placement = placements[k];
+          if (obj.anchor === 'ground') {
+            const angle = obj.roll ? (x - start) / (size / 2) * 180 / Math.PI : 0;
+            placement = groundObject(obj, objectLayers[i].outlines[k], curL, x, 0, angle);
+          } else if (obj.anchor === 'hand') {
+            placement = { ...actors.find(a => a.spec.id === obj.actor).hand, angle: 0 };
+          }
+          if (!placement) return;
+          const { y, angle } = placement;
+          x = placement.x;
+          objectLayers[i].nodes[k].setAttribute('transform', `translate(${x} ${y}) rotate(${angle}) scale(${size / 100}) translate(-50 -50)`);
         });
       });
     });

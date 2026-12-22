@@ -1,0 +1,9 @@
+/* Keep the paper, caption color and visual hierarchy consistent across generated scenes. */
+#fr-stage .fr-bg-base {
+  background: radial-gradient(ellipse at 48% 45%, #212123 0%, #151517 66%, #101012 100%);
+}
+#fr-stage .fr-orb, #fr-stage .fr-bokeh { display: none; }
+#fr-stage .fr-svg { filter: drop-shadow(0 0 3px rgba(255, 235, 177, .18)); }
+#pipeline-overlay-root { --fr-accent: #ffe25e; --fr-caption-scrim: transparent; }
+#pipeline-overlay-root #pipeline-top { font-size: 36px; letter-spacing: .06em; color: #c2bfcc; }
+#pipeline-overlay-root .kicker { display: none; }

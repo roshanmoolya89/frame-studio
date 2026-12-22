@@ -99,7 +99,7 @@
         band.style.transform = `translateY(${((1 - p) * 22).toFixed(1)}px)`;
         band.querySelectorAll('.w').forEach(w => {
           const timing = w._timing;
-          const state = timeMs < timing.start_ms ? 'next' : timeMs < timing.end_ms ? 'now' : 'said';
+          const state = cue.phrase_only ? 'said' : timeMs < timing.start_ms ? 'next' : timeMs < timing.end_ms ? 'now' : 'said';
           if (w.className !== `w ${state}`) w.className = `w ${state}`;
         });
       }

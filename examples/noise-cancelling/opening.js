@@ -1,0 +1,13 @@
+const press=off('button',3200),fade=off('fades',5200),add=off('adding',8200);
+const box=s.add('div',{class:'fr-card',style:'left:260px;top:1235px;width:560px;height:118px;border-radius:59px'});
+const lab=s.add('div',{class:'fr-body',text:'Noise cancelling',style:'position:absolute;left:310px;top:1270px;font-size:38px;color:var(--fr-ink)'});
+const sw=s.svgEl('g',{});
+const track=s.svgEl('rect',{x:660,y:1258,width:124,height:72,rx:36,fill:'var(--fr-surface-strong)',stroke:'var(--fr-line)','stroke-width':3},sw);
+const on=s.svgEl('rect',{x:660,y:1258,width:124,height:72,rx:36,fill:R,opacity:0},sw);
+const knob=s.svgEl('circle',{cx:696,cy:1294,r:27,fill:'#fff'},sw);
+s.el.appendChild(s.svg);
+s.reveal([box,lab],700,{from:'up',distance:40});s.reveal(sw,800,{from:'up',distance:40});
+s.sfx(press,'pop',.9);
+s.every(t=>{const p=P(t,press,320),q=P(t,fade-250,1100),a=P(t,add-150,800);
+ knob.setAttribute('cx',696+52*p);on.setAttribute('opacity',p);
+ draw(t,1,.6*a,Math.max(1-q,.45*a),q);});

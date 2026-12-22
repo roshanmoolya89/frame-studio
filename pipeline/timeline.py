@@ -26,12 +26,15 @@ class Cue:
     end_ms: int
     text: str
     words: tuple[Word, ...] = ()
+    phrase_only: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {
             "id": self.id, "track": self.track, "start_ms": self.start_ms,
             "end_ms": self.end_ms, "text": self.text,
         }
+        if self.phrase_only:
+            data["phrase_only"] = True
         if self.words:
             data["words"] = [asdict(word) for word in self.words]
         return data
@@ -92,6 +95,7 @@ def parse_json(source: str) -> Timeline:
             start_ms=item.get("start_ms"),
             end_ms=item.get("end_ms"),
             text=item.get("text"),
+            phrase_only=item.get("phrase_only") is True,
             words=_parse_words(item.get("words"), index),
         ))
     return _validate(video, parsed)

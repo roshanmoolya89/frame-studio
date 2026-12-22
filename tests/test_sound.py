@@ -49,6 +49,8 @@ class SoundDesignTests(unittest.TestCase):
             self.assertEqual(summary["music"], "uplifting")
             self.assertEqual((summary["whooshes"], summary["pops"]), (1, 1))
             self.assertFalse((work / "music.wav").exists())
+            mix_soundtrack(voice, 5000, work / "voice-only.wav", [], "off", False, work)
+            self.assertAlmostEqual(float(probe(work / "voice-only.wav")["format"]["duration"]), 5.0, delta=.05)
 
     def test_motion_blur_samples_are_clamped(self):
         for value, expected in (("1", 1), ("3", 3), ("9", 4), ("x", 1)):

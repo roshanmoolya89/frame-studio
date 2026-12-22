@@ -1,0 +1,64 @@
+{
+  "title": "How noise cancelling headphones work",
+  "sections": [
+    {
+      "heading": "How can sound erase sound?",
+      "lines": [
+        "You put on headphones on a noisy plane.",
+        "You press one button,",
+        "and the engine roar fades away.",
+        "The strange part?",
+        "The headphones did it by adding sound."
+      ]
+    },
+    {
+      "heading": "Sound is a moving wave",
+      "lines": [
+        "Sound is a wave of pressure in the air.",
+        "Crests squeeze the air together.",
+        "Troughs spread it apart.",
+        "Your eardrum moves with every push",
+        "and pull, and you hear a hum."
+      ]
+    },
+    {
+      "heading": "Flip the wave",
+      "lines": [
+        "Now picture a second wave,",
+        "exactly the same size,",
+        "but flipped upside down.",
+        "Where one pushes, the other pulls.",
+        "Add them together, and they cancel out.",
+        "It's called destructive interference."
+      ]
+    },
+    {
+      "heading": "Inside the headphones",
+      "lines": [
+        "Tiny microphones listen to the noise.",
+        "A chip works out the opposite wave.",
+        "Then the speaker plays it in your ear,",
+        "all in far less than a blink."
+      ]
+    },
+    {
+      "heading": "Why voices still get through",
+      "lines": [
+        "It works best on low, steady sounds,",
+        "like engines, fans, and trains.",
+        "Voices and clatter change too quickly,",
+        "so some of them slip through.",
+        "Soft ear cushions help block those."
+      ]
+    },
+    {
+      "heading": "Silence, made of sound",
+      "lines": [
+        "So, back on that plane,",
+        "the engine is still roaring.",
+        "But at your ear, two waves meet,",
+        "and what you hear is close to silence."
+      ]
+    }
+  ]
+}

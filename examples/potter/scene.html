@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>The Potter and the Wayward Apple</title>
+<style>
+:root { --fr-headline-case:none; --fr-headline-font:Georgia,serif; --fr-caption-font:Georgia,serif; --fr-accent:#ffdb9b; --fr-caption-scrim:rgba(48,30,28,.7) }
+body {margin:0;background:#e9c697} canvas {display:block;width:1080px;height:1920px}
+</style></head><body><canvas width="1080" height="1920" aria-label="A potter pushes his cart uphill. A wheel strikes a cobble and an apple rolls away."></canvas>
+<script>
+const ctx = document.querySelector('canvas').getContext('2d');
+const sources = {"lane":"lane.webp","stride-a":"stride-a.webp","stride-b":"stride-b.webp","brace":"brace.webp","cart":"cart.webp","wheel":"wheel.webp","bowl":"bowl.webp","apple":"apple.webp"};
+const art = {};
+const ready = Promise.all(Object.entries(sources).map(async ([name, src]) => {
+  const image = new Image();
+  image.src = src;
+  await image.decode();
+  art[name] = image;
+}));
+const clamp = t => Math.min(1, Math.max(0, t));
+const smooth = t => { t = clamp(t); return t * t * (3 - 2*t); };
+const ground = x => 1308 - .145*x;
+const pitch = -Math.atan(.145);
+const impact = 4.45, release = 4.64, landing = 5.96;
+function sprite(name, x, y, width, height) {
+  ctx.drawImage(art[name], x, y, width, height);
+}
+// All attachment points are expressed in their parent's local coordinates.
+function cartPose(t) {
+  const progress = clamp(t / impact);
+  const x = 559 + 250 * progress;
+  const recoil = Math.max(0, t - impact);
+  const vibration = Math.sin(recoil * 18) * Math.exp(-recoil * 5);
+  const lift = Math.sin(Math.PI * clamp((t-impact+.16)/.45));
+  return { x: x - 6*vibration, y: ground(x)-88-13*lift, angle: pitch + .055*vibration, travel: 250*progress };
+}
+function world(cart, x, y) {
+  const c = Math.cos(cart.angle), s = Math.sin(cart.angle);
+  return {x:cart.x+x*c-y*s, y:cart.y+x*s+y*c};
+}
+function appleInBowl(t) {
+  return world(cartPose(t), 9, -153);
+}
+function applePose(t) {
+  if (t <= release) return {...appleInBowl(t), angle:pitch};
+  const start = appleInBowl(release);
+  if (t < landing) {
+    const u = (t-release)/(landing-release);
+    const x = start.x - 180*u;
+    return {x, y:start.y+(ground(x)+40-start.y)*u*u-370*u*(1-u), angle:pitch-3*u};
+  }
+  const u = clamp((t-landing)/3.65);
+  const x = start.x-180-523*(.50*u+.50*u*u);
+  const bounce = 56*Math.abs(Math.sin(u*12))*Math.exp(-u*8);
+  return {x,y:ground(x)+40-bounce,angle:pitch-3+(x-start.x+180)/26};
+}
+function shadow(x,y,rx,ry,opacity) {
+  ctx.save(); ctx.translate(x,y);ctx.rotate(pitch);ctx.scale(rx,ry);
+  const wash=ctx.createRadialGradient(0,0,0,0,0,1);
+  wash.addColorStop(0,'rgba(65,43,44,'+opacity+')');wash.addColorStop(1,'rgba(65,43,44,0)');
+  ctx.fillStyle=wash;ctx.fillRect(-1,-1,2,2);ctx.restore();
+}
+function drawCobble() {
+  ctx.save();ctx.translate(850,ground(850));ctx.rotate(pitch);
+  ctx.beginPath();ctx.moveTo(-24,3);ctx.lineTo(-19,-10);ctx.lineTo(-5,-17);ctx.lineTo(11,-15);ctx.lineTo(22,-4);ctx.lineTo(19,3);ctx.closePath();ctx.fillStyle='#99796b';ctx.fill();
+  ctx.beginPath();ctx.moveTo(-19,-10);ctx.lineTo(-5,-17);ctx.lineTo(11,-15);ctx.strokeStyle='#e0ba91';ctx.lineWidth=4;ctx.stroke();ctx.restore();
+}
+function draw(t) {
+  ctx.clearRect(0,0,1080,1920);
+  ctx.save();
+  // A slow camera creep keeps the landscape connected through the impact.
+  const zoom=1.14+.025*smooth(t/9.8);
+  const center=470+120*clamp(t/impact)-78*smooth((t-landing)/3.65);
+  ctx.translate(540,1100);ctx.scale(zoom,zoom);ctx.translate(-center,-1100);
+  sprite('lane',0,0,1080,1920);
+  const cart=cartPose(t), grip=world(cart,-237,-113);
+  shadow(cart.x,ground(cart.x),135,18,.45);
+  shadow(grip.x-145,ground(grip.x-145),155,17,.36);
+  drawCobble();
+  const walking=t<impact+.08;
+  const step=Math.floor(t/.54)%2;
+  const name=walking ? (step?'stride-b':'stride-a') : 'brace';
+  const height=walking?370:344;
+  const width=height*art[name].width/art[name].height;
+  const palm=walking?.326:.325;
+  const bob=walking ? 3*Math.sin(t*Math.PI/.54) : 2*Math.sin((t-impact)*2);
+  sprite(name,grip.x-width*.961,grip.y-height*palm+bob,width,height);
+  ctx.save();ctx.translate(cart.x,cart.y);ctx.rotate(cart.angle);
+  sprite('cart',-250,-123,388,123);
+  ctx.save();ctx.rotate(cart.travel/88);sprite('wheel',-87,-87,174,174);ctx.restore();
+  sprite('bowl',-46,-149,115,51);
+  ctx.restore();
+  const apple=applePose(t);
+  if(t>release) shadow(apple.x,ground(apple.x)+67,36,9,.3*clamp((t-release)/1.2));
+  ctx.save();ctx.translate(apple.x,apple.y);ctx.rotate(apple.angle);sprite('apple',-26,-31,52,62);ctx.restore();
+  ctx.restore();
+}
+window.animation={durationMs:9800, async renderAt(timeMs){await ready;draw(Math.max(0,Math.min(timeMs,9800))/1000)}};
+window.animation.renderAt(0);
+</script></body></html>

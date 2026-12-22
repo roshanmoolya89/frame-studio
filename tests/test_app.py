@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import threading
@@ -72,6 +73,46 @@ class QueuedPipelineTests(unittest.TestCase):
         self.assertEqual(done["result"]["video_url"], f"/pipeline/jobs/{job['id']}/video.mp4")
         manifest = json.loads((self.jobs_dir / job["id"] / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["generation"], GENERATION)
+
+    def test_generation_saves_original_painted_revision_after_validation_retry(self):
+        from pipeline.service import PipelineError
+
+        boundaries = [{"cue": "title", "start": 0, "end": 15000}]
+        scene = {"style": "painting", "shots": boundaries}
+        def painting(sheet):
+            return "\nconst plan = " + json.dumps({"shots": boundaries, "artwork": [sheet]}) + ";"
+
+        job = self.store.enqueue("generate", {"topic": "A painting"})
+        generation = dict(GENERATION, scene_plan=scene)
+        first = (TIMELINE, painting("data:image/jpeg;base64,AAAA"), generation)
+        second = (TIMELINE, painting("data:image/jpeg;base64,BBBB"), generation)
+        def validate(*args):
+            if args[0] == first[1]:
+                raise PipelineError("retry", {"errors": ["HTML validation failed"]})
+            return fake_validate(*args)
+
+        with (patch("pipeline.generate.generate_video_inputs", side_effect=[first, second]),
+              patch("pipeline.service.validate_job", side_effect=validate),
+              patch("pipeline.tts.tts_engine", return_value="espeak-ng")):
+            self.worker.run_once()
+        done = self.store.get(job["id"])
+        self.assertEqual(done["status"], "complete", done["error"])
+        shot = json.loads((self.jobs_dir / job["id"] / "storyboard.json").read_text())["shots"][0]
+        self.assertEqual((shot["id"], shot["active_revision"]), ("title", "original"))
+        self.assertEqual(shot["revisions"]["original"]["artwork_sha256"],
+                         hashlib.sha256(b"data:image/jpeg;base64,BBBB").hexdigest())
+
+    def test_unresolved_visual_issue_keeps_auto_render_as_an_editable_draft(self):
+        job = self.store.enqueue("generate", {"topic": "A porter moves a crate", "auto_render": True})
+        metadata = dict(GENERATION, vision_review={"issues": ["Shot 2: crate is hidden"]})
+        with (patch("pipeline.generate.generate_video_inputs", return_value=(TIMELINE, HTML, metadata)),
+              patch("pipeline.service.validate_job", side_effect=fake_validate),
+              patch("pipeline.tts.tts_engine", return_value="espeak-ng")):
+            self.worker.run_once()
+        result = self.store.get(job["id"])["result"]
+        self.assertEqual(result["draft_status"], "needs_visual_review")
+        self.assertEqual(result["html"], HTML)
+        self.assertIsNone(self.store.latest_render(job["id"]))
 
     def test_queued_generation_never_stores_the_api_key_and_can_chain_a_render(self):
         api_key = "test-gemini-api-key-never-save"
@@ -160,6 +201,93 @@ class JobApiTests(unittest.TestCase):
         status, retried = self.call(f"/api/jobs/{job_id}/retry", {})
         self.assertEqual((status, retried["job"]["status"]), (202, "queued"))
         self.assertNotEqual(retried["job"]["id"], job_id)
+
+    def test_painted_shots_survive_reopen_and_render_retry(self):
+        boundary = {"cue": "title", "start": 0, "end": 15000}
+        scene = {"style": "painting", "shots": [boundary]}
+        painted = {"shots": [boundary], "artwork": ["data:image/jpeg;base64,/9j/"]}
+        html = "\nconst plan = " + json.dumps(painted) + ";"
+        draft = self.store.enqueue("generate", {})
+        job_id = draft["id"]
+        result = {"html": html, "script": TIMELINE.canonical_json(),
+                  "generation": {"scene_plan": scene}}
+        self.store.finish(job_id, "complete", result)
+        root = Path(self.temporary.name)
+        directory = root / job_id
+        directory.mkdir()
+        with patch.object(app, "PIPELINE_JOBS", root):
+            status, first = self.call("/api/jobs/" + job_id)
+            self.assertEqual(status, 200)
+            path = directory / "storyboard.json"
+            saved = json.loads(path.read_text())
+            self.assertEqual(first["storyboard"], saved)
+            shot = saved["shots"][0]
+            self.assertEqual((shot["id"], shot["start_ms"], shot["end_ms"],
+                              shot["narration_cue_ids"]), ("title", 0, 15000, ["line"]))
+            self.assertIsNone(shot["candidate_revision"])
+            shot["candidate_revision"] = "retry-1"
+            shot["revisions"]["retry-1"] = dict(shot["revisions"]["original"], artwork_index=1)
+            path.write_text(json.dumps(saved))
+            render = self.store.enqueue("render", {"generation_job_id": job_id}, parent_id=job_id)
+            self.store.finish(render["id"], "failed")
+            status, retry = self.call(f"/api/jobs/{render['id']}/retry", {})
+            self.assertEqual(status, 202)
+            reopened = self.call("/api/jobs/" + retry["job"]["parent_id"])[1]
+            self.assertEqual(reopened["storyboard"], saved)
+            self.assertEqual(reopened["storyboard"]["shots"][0]["active_revision"], "original")
+
+    def test_export_pins_approved_motion_and_preserves_previous_video_on_failure(self):
+        from pipeline.storyboard import edit_shot, painted_plan
+        boundary = dict(cue='title', start=0, end=15000)
+        painted = dict(shots=[boundary], duration=15000, artwork=['data:image/jpeg;base64,AAAA'])
+        result = dict(html='\nconst plan = ' + json.dumps(painted), script=TIMELINE.canonical_json(),
+                      generation=dict(scene_plan=dict(style='painting', shots=[boundary])))
+        draft = self.store.enqueue('generate', dict(voice='Test'))
+        self.store.finish(draft['id'], 'complete', result)
+        root = Path(self.temporary.name)
+        directory = root / draft['id']
+        directory.mkdir()
+        prior = self.store.enqueue('render', {}, parent_id=draft['id'])
+        self.store.finish(prior['id'], 'complete')
+        previous_video = root / prior['id'] / 'video.mp4'
+        previous_video.parent.mkdir()
+        previous_video.write_bytes(b'previous export')
+        url = '/api/jobs/' + draft['id']
+        with patch.object(app, 'PIPELINE_JOBS', root):
+            self.call(url)
+            def edit(action, version, **values):
+                return edit_shot(directory, self.store, dict(action=action, shot_id='title',
+                                                            version=version, **values))
+            edit('timing', 0, motion_start_ms=500, motion_end_ms=10000)
+            accepted = edit('accept', 1)['active_revision']
+            edit('timing', 2, motion_start_ms=3000, motion_end_ms=8000)
+            status, response = self.call(url + '/export', {})
+            self.assertEqual(status, 202)
+            job_id = response['job_id']
+            edit('accept', 3)
+            payload = self.store.get(job_id, full=True)['payload']
+            self.assertEqual(payload['shot_revisions'], {'title': accepted})
+            self.assertEqual(payload['script'], result['script'])
+            self.assertEqual(painted_plan(payload['html'])['shots'][0]['motion_start_ms'], 500)
+            self.call('/api/jobs/' + job_id + '/cancel', {})
+            self.assertEqual(self.call(url)[1]['playable_render_id'], prior['id'])
+            retry = self.call('/api/jobs/' + job_id + '/retry', {})[1]['job']['id']
+            self.assertEqual(self.store.get(retry, full=True)['payload'], payload)
+            with patch('pipeline.service.render_job', side_effect=OSError(28, 'No space left on device')):
+                Worker(self.store, make_handlers(root, root / 'cache')).run_once()
+            self.assertEqual(self.store.get(retry)['status'], 'failed')
+            self.assertEqual(self.call(url)[1]['playable_render_id'], prior['id'])
+            self.assertEqual(previous_video.read_bytes(), b'previous export')
+
+    def test_draft_without_separable_artwork_keeps_editor_inputs(self):
+        job = self.store.enqueue("generate", {})
+        result = {"html": HTML, "script": TIMELINE.canonical_json(),
+                  "generation": {"scene_plan": {"style": "painting"}}}
+        self.store.finish(job["id"], "complete", result)
+        status, reopened = self.call("/api/jobs/" + job["id"])
+        self.assertEqual(status, 200)
+        self.assertIsNone(reopened["storyboard"])
+        self.assertEqual(reopened["result"], result)
 
     def test_render_submission_is_queued(self):
         status, queued = self.call("/api/jobs/render", {"html": HTML, "script": TIMELINE.canonical_json(),

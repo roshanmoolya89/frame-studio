@@ -66,6 +66,19 @@ def ensure_runtime_tags(html: str) -> str:
     return RUNTIME_TAGS + "\n" + html
 
 
+def apply_neon_style(html: str) -> str:
+    """Embed the illustration helpers and palette in drafts, previews and exported HTML."""
+    js = (RUNTIME_DIR / "neon.js").read_text(encoding="utf-8")
+    css = (RUNTIME_DIR / "neon.css").read_text(encoding="utf-8")
+    tags = f"<style>{css}</style><script>{js}</script>"
+    head = _HEAD.search(html)
+    if head:
+        return html[:head.end()] + tags + html[head.end():]
+    first_script = re.search(r"<script\b", html, re.IGNORECASE)
+    index = first_script.start() if first_script else len(html)
+    return html[:index] + tags + html[index:]
+
+
 def api_reference() -> str:
     return (RUNTIME_DIR / "API.md").read_text(encoding="utf-8")
 
