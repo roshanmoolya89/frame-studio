@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass
 from hashlib import sha256
 
-from . import stick
+from . import cartoon, stick
 from .framing import FRAMING_RULES, SCRIPT_RULE, STAGING_RULES, cut_between_groups, staging_problems
 from .generation_metrics import count_request
 from .plan import MUSIC_MOODS, PLACEMENTS, TEMPLATES, THEMES, TRANSITIONS, PlanError, catalog, icon_names, plan_to_html, validate_plan
@@ -18,7 +18,7 @@ from .runtime_assets import apply_neon_style, api_reference, ensure_runtime_tags
 from .timeline import MAX_SPOKEN_CUES, Timeline, TimelineError, parse_json
 
 
-PROMPT_VERSION = "17"
+PROMPT_VERSION = "20"
 MAX_GENERATION_SECONDS = 120
 MAX_STICK_SECONDS = 240  # wide stick figure videos are made for YouTube and may run longer
 MAX_VERTICAL_STICK_SECONDS = 150  # a script may run a little long, and Shorts end at 3 minutes
@@ -50,13 +50,15 @@ class GenerationBrief:
     must_avoid: str
     style: str = "auto"
     script_mode: str = "adapt"
-    shape: str = "wide"  # stick figure videos only: wide or vertical
+    shape: str = "wide"  # stick figure videos only: wide or vertical; a cartoon is always vertical
 
 
 STYLE_FORMATS = {"painting": "story", "paper-cut": "story", "abstract": "story", "informative": "explainer", "neon": "explainer",
-                 "stick-figure": "explainer"}
+                 "stick-figure": "explainer", "cartoon": "story"}
+# Drawn view by view as code, with the shared checks in stick.py.
+DRAWN_STYLES = ("stick-figure", "cartoon")
 # Styles drawn as code, whose finished frames get one review after validation.
-REVIEWED_STYLES = ("paper-cut", "stick-figure")
+REVIEWED_STYLES = ("paper-cut", *DRAWN_STYLES)
 STYLES = ("auto", "explainer", "story", *STYLE_FORMATS)
 STORY_GUIDANCE = (
     "For a story, narrate it as a story: introduce the characters and the setting, show what they do and say "
@@ -210,8 +212,8 @@ def generate_video_inputs(
     """on_stage(label, progress) is called between steps (it may raise to cancel)."""
     stage = on_stage or (lambda label, progress: None)
     _validate_brief(brief, model, api_key)
-    if brief.style == "stick-figure":
-        return _stick_inputs(brief, model, api_key, validation_feedback, narration_voice, narration_dir,
+    if brief.style in DRAWN_STYLES:
+        return _drawn_inputs(brief, model, api_key, validation_feedback, narration_voice, narration_dir,
                              stage, local_speech, metrics, retry_manifest)
     exact = brief.script_mode == "exact"
     stage("Preparing your words" if exact else "Writing the script", 5)
@@ -413,31 +415,43 @@ def _metadata(brief: GenerationBrief, model: str, html_model: str, voice: str, c
     }
 
 
-def _stick_inputs(brief: GenerationBrief, model: str, api_key: str, feedback: str, voice: str, narration_dir: str,
+def _drawn_inputs(brief: GenerationBrief, model: str, api_key: str, feedback: str, voice: str, narration_dir: str,
                   stage, local_speech, metrics, retry_manifest) -> tuple[Timeline, str, dict[str, object]]:
-    """Stick figure video, wide or vertical: write the script, record it, then draw views timed to the recording.
+    """Stick figure video or cartoon: write the script, record it, paint a cartoon's places, then draw views timed to the recording.
 
     The script is handed back on later failures (retry_manifest), so a retry reuses it and its cached recording.
     """
     html_model = os.environ.get("GEMINI_HTML_MODEL", model).strip() or model
-    exact, upright = brief.script_mode == "exact", brief.shape == "vertical"
+    painted = brief.style == "cartoon"
+    exact, upright = brief.script_mode == "exact", painted or brief.shape == "vertical"
+    split_captions = cartoon.captions if painted else stick.vertical_captions
+
+    def ask_text(prompt: str, schema: dict) -> str:
+        return _gemini_json(api_key, model, prompt, schema, "script planning")
     stage("Preparing your words" if exact else "Writing the script", 5)
     raw = retry_manifest or ""
     try:
         if raw:
             script = json.loads(raw)
+        elif exact and painted:
+            script = cartoon.plan_supplied_words(brief.topic, brief, ask_text, feedback)
         elif exact:
             script = stick.script_from_text(brief.topic)
+        elif painted:
+            raw = _gemini_json(api_key, model, cartoon.script_prompt(brief, feedback), cartoon.SCRIPT_SCHEMA, "script generation")
+            script = cartoon.parse_script(raw, brief.duration_seconds)
         else:
             raw = _gemini_json(api_key, model, stick.script_prompt(brief, feedback), stick.SCRIPT_SCHEMA, "script generation")
             script = stick.parse_script(raw, brief.duration_seconds)
         timeline = stick.draft_timeline(script)
         if upright:
             timeline = stick.vertical(timeline)
-            if (captions := len(stick.vertical_captions(timeline).cues)) > MAX_SPOKEN_CUES:
+            if (captions := len(split_captions(timeline).cues)) > MAX_SPOKEN_CUES:
                 raise ValueError(f"the words need {captions} captions (limit {MAX_SPOKEN_CUES}). Shorten the script.")
     except (ValueError, KeyError, TypeError) as error:
-        raise GenerationError(f"Generated script is invalid: {error}", stage="request" if exact else "timeline", script=raw) from error
+        # Supplied words fail the same way every time, except for the cartoon plan Gemini adds to them.
+        fixed = isinstance(error, cartoon.SuppliedWordsError) or (exact and not painted)
+        raise GenerationError(f"Generated script is invalid: {error}", stage="request" if fixed else "timeline", script=raw) from error
 
     def failed(message: str, where: str, cause: Exception, html: str = "") -> GenerationError:
         error = GenerationError(message, stage=where, script=timeline.canonical_json(), html=html)
@@ -445,36 +459,55 @@ def _stick_inputs(brief: GenerationBrief, model: str, api_key: str, feedback: st
         error.__cause__ = cause
         return error
 
-    if voice and narration_dir:
-        from pathlib import Path
-        from .narration import ReadingLengthError, create_narration, local_reading
+    from pathlib import Path
+    from .narration import ReadingLengthError, create_narration, insert_pauses, local_reading
+    limit_ms, tail_ms = (cartoon.MAX_READING_MS, cartoon.ENDING_MS) if painted else (stick.MAX_READING_MS, stick.ENDING_MS)
+    recorded = bool(voice and narration_dir)
+    if recorded:
         stage("Recording the narration", 22)
         try:
             if local_speech:
-                timeline = local_reading(timeline, voice, Path(narration_dir), *local_speech, limit_ms=stick.MAX_READING_MS)
+                timeline = local_reading(timeline, voice, Path(narration_dir), *local_speech, limit_ms=limit_ms)
             else:
                 timeline = create_narration(timeline, voice, Path(narration_dir), source=stick.transcript(script), api_key=api_key,
-                                            metrics=metrics, limit_ms=stick.MAX_READING_MS, tail_ms=stick.ENDING_MS)
+                                            metrics=metrics, limit_ms=limit_ms, tail_ms=tail_ms)
         except ReadingLengthError as error:
             raise failed(str(error), "duration", error)
         except Exception as error:
             raise failed(f"Unable to prepare narration: {error}", "narration", error)
+    places = {}
+    if painted:
+        from .jobs import JobCancelled
+        timeline = insert_pauses(timeline, Path(narration_dir) / "narration.wav" if recorded else None, script["pauses"])
+        stage("Painting the places", 32)
+        cache = (Path(narration_dir).parent if narration_dir else cartoon.ROOT / "outputs") / ".place-cache"
+        try:
+            places = cartoon.paint_places(script["places"], brief.visual_style, api_key, cache,
+                                          lambda done, total: stage("Painting the places", 32 + 12 * done / total))
+        except JobCancelled:
+            raise
+        except Exception as error:
+            raise failed(str(error).replace(api_key, "[redacted]")[:900], "artwork", error)
     stage("Drawing the views", 45)
 
-    def ask(prompt: str, schema: dict) -> str:
+    def ask(prompt: str | list, schema: dict) -> str:
         return _gemini_json(api_key, html_model, prompt, schema, "drawing", VIEWS_TIMEOUT_MS)
     try:
-        html, staging = stick.draw_views(script, timeline, brief, ask, feedback if retry_manifest else "")
+        again = feedback if retry_manifest else ""
+        html, staging = (cartoon.draw(script, timeline, places, brief, ask, again) if painted
+                         else stick.draw_views(script, timeline, brief, ask, again))
     except (stick.ViewsError, GenerationError) as error:
         # Drawing is the expensive step and repairs itself, so this stage is never retried automatically.
         raise failed(str(error), "views", error, error.html)
+    if painted and len(html.encode("utf-8")) > cartoon.MAX_HTML_BYTES:
+        raise failed("The cartoon is too large to edit. Use a shorter script.", "views", ValueError("page size"))
     if upright:  # the page keeps the spoken lines, and the captions are split to fit the narrow frame
-        timeline = stick.vertical_captions(timeline)
+        timeline = split_captions(timeline)
     canonical_timeline = timeline.canonical_json()
     if api_key in html or api_key in canonical_timeline:
         raise GenerationError("Generated output unexpectedly contains sensitive request data.", stage="views")
     metadata = _metadata(brief, model, html_model, voice if narration_dir else "", canonical_timeline, html)
-    metadata.update({"generation_mode": "freeform", "video_format": "explainer", "art_style": brief.style, "scene_plan": None,
+    metadata.update({"generation_mode": "freeform", "video_format": STYLE_FORMATS[brief.style], "art_style": brief.style, "scene_plan": None,
                      "required_objects": None, "vision_review": {"issues": staging} if staging else None, "stick_script": script})
     return timeline, html, metadata
 
@@ -572,7 +605,8 @@ def review_scenes(html: str, timeline: Timeline, style: str, model: str, api_key
     """Check a finished coded draft's frames. Costs at most two Gemini calls and never fails the draft."""
     review: dict = {"enabled": True}
     html_model = os.environ.get("GEMINI_HTML_MODEL", model).strip() or model
-    drawn = style == "stick-figure"
+    drawn, painted = style in DRAWN_STYLES, style == "cartoon"
+    noun = "2D cartoon on painted places" if painted else "stick figure video"
     known: list[str] = []
 
     def ask(parts: list, schema: dict) -> str:
@@ -581,12 +615,12 @@ def review_scenes(html: str, timeline: Timeline, style: str, model: str, api_key
     def check(path, checked: Timeline) -> None:
         validate_animation(path, checked)
         if drawn and len(stick.staging_problems(stick.inspect(path.read_text(encoding="utf-8")))) > len(known):
-            raise RenderError("a view now holds still too long or a label leaves the picture.")
+            raise RenderError("a view now holds still too long or a label or face leaves the picture.")
     try:
         known = stick.staging_problems(stick.inspect(html)) if drawn else []
-        look = {"medium": f"{'16:9' if timeline.width > timeline.height else '9:16'} stick figure video", "keep": "the drawing kit's functions and the spoken phrases that time each action",
+        look = {"medium": f"{'16:9' if timeline.width > timeline.height else '9:16'} {noun}", "keep": "the drawing kit's functions and the spoken phrases that time each action",
                 "split": stick.split_page} if drawn else {}
-        revised = review_html(html, timeline, ask, check, MAX_GENERATED_HTML_BYTES, review, **look)
+        revised = review_html(html, timeline, ask, check, cartoon.MAX_HTML_BYTES if painted else MAX_GENERATED_HTML_BYTES, review, **look)
         if api_key in revised:
             raise ValueError("The repaired animation contained sensitive request data.")
     except Exception as error:  # review is best-effort; keep the validated draft

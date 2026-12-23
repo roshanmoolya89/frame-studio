@@ -289,7 +289,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_path(ROOT / 'sample.mp4', 'video/mp4')
         if route in ('/examples/potter.html', '/examples/ticket.html'):
             return self.send_bytes(illustrated_example(Path(route).stem).encode(), 'text/html; charset=utf-8')
-        if route in ('/examples/styles/painting.jpg', '/examples/styles/abstract.jpg', '/examples/styles/paper-cut.jpg', '/examples/styles/informative.jpg', '/examples/styles/neon.jpg', '/examples/styles/stick-figure.jpg'):
+        if route in ('/examples/styles/painting.jpg', '/examples/styles/abstract.jpg', '/examples/styles/paper-cut.jpg', '/examples/styles/informative.jpg', '/examples/styles/neon.jpg', '/examples/styles/stick-figure.jpg', '/examples/styles/cartoon.jpg'):
             return self.send_path(ROOT / route.lstrip('/'), 'image/jpeg')
         examples = {
             '/examples/ticket-script.json': ('ticket/timeline.json', 'application/json'),

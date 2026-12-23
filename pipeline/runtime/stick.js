@@ -126,68 +126,18 @@ const web = (c = '#d9e4f5') => box(-900, -600, 3800, 2600, c, 0, 0) + Array.from
 const gate = (open = 0, x = 1120) => wall('#e8e4f1', '#bdb7cc') + box(x + 40, 300, 330, 470, '#8fa6d6', 10, 8) + box(x + 84, 400, 242, 180, '#d7eef1', 8, 7) + poly([[x, 300], [x + 205, 200], [x + 410, 300]], '#5570a8', 8) + barrier(x - 90, open);
 const barrier = (x, open) => put(x, 610, Array.from({ length: 6 }, (_, i) => box(-70 * (i + 1), -15, 70, 30, i % 2 ? PAPER : '#cf5050', 3, 6)).join(''), 1, open * 78) + box(x - 24, 580, 48, 216, '#6d7390', 8, 7) + circ(x, 610, 15, '#ffd166', 6);
 
-// ---------- views ----------
-const VIEWS = [], FAILED = [], CUES = STICK.timeline.cues;
-const plain = s => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-// Recorded word times when the voice provides them, otherwise an estimate from word lengths.
-const WORDS = CUES.flatMap(c => { if (c.words && c.words.length) return c.words.flatMap(w => w.text.split(/\s+/).map(p => ({ w: plain(p), t: w.start_ms, cue: c.id }))).filter(w => w.w); const l = c.text.split(/\s+/), total = l.reduce((a, w) => a + w.length + 1, 0); let k = 0; return l.map(w => { const t = c.start_ms + (c.end_ms - c.start_ms) * .92 * k / total; k += w.length + 1; return { w: plain(w), t, cue: c.id }; }); });
-function spoken(phrase, from, to) {
-  const want = phrase.split(/\s+/).map(plain);
-  const i = WORDS.findIndex((w, k) => w.t >= from - 1 && w.t < to && want.every((p, j) => WORDS[k + j] && WORDS[k + j].w === p));
-  if (i < 0) throw new Error(`"${phrase}" is not spoken in this view.`);
-  return WORDS[i].t;
-}
-/** Start a view at 'line_id' or 'line_id@phrase'. draw(v) returns SVG; v.on('phrase', seconds) eases 0..1 from that word. */
-function view(at, draw, sounds = {}) {
-  const [id, phrase] = at.split('@'), cue = CUES.find(c => c.id === id);
-  try {
-    if (!cue) throw new Error(`there is no spoken line ${id}.`);
-    VIEWS.push({ at, draw, sounds, start: phrase ? spoken(phrase, cue.start_ms, cue.end_ms) - 40 : VIEWS.length ? cue.start_ms - 120 : 0 });
-  } catch (problem) { FAILED.push(`${at}: ${problem.message}`); }
-}
-function finish() {
-  const total = STICK.timeline.video.duration_ms;
-  if (TALL && !STICK.native) FAILED.push(...unframed());
-  VIEWS.forEach((v, i) => { v.end = VIEWS[i + 1] ? VIEWS[i + 1].start : total; if (v.end <= v.start) FAILED.push(`${v.at}: is out of order; views must follow the narration.`); });
-  if (FAILED.length || !VIEWS.length) throw new Error(FAILED.join('\n') || 'There are no views.');
-  document.body.insertAdjacentHTML('afterbegin', `<svg id="stage" viewBox="0 0 ${ART_W} ${PAGE_H}" width="${ART_W}" height="${PAGE_H}"><defs><filter id="boil" x="0" y="0" width="${ART_W}" height="${ART_H}" filterUnits="userSpaceOnUse"><feTurbulence id="grain" type="fractalNoise" baseFrequency=".013" numOctaves="1" seed="1"/><feDisplacementMap in="SourceGraphic" scale="7" xChannelSelector="R" yChannelSelector="G"/></filter><clipPath id="frame"><rect width="${ART_W}" height="${ART_H}"/></clipPath></defs><g clip-path="url(#frame)"><g id="art" filter="url(#boil)"></g></g><rect y="${ART_H}" width="${ART_W}" height="${PAGE_H - ART_H}" fill="${PAPER}"/><line x1="0" x2="${ART_W}" y1="${ART_H}" y2="${ART_H}" stroke="${INK}" stroke-width="7"/>${TALL ? '<g id="heading"></g>' : ''}</svg>`);
-  const art = document.getElementById('art'), grain = document.getElementById('grain');
-  const drawAt = ms => {
-    const v = [...VIEWS].reverse().find(x => x.start <= ms + .5) || VIEWS[0], t = (ms - v.start) / 1000, d = (v.end - v.start) / 1000;
-    const at = phrase => (spoken(phrase, v.start, v.end) - v.start) / 1000;
-    const ctx = { t, d, at, on: (phrase, s = .4, wait = 0) => smooth((t - at(phrase) - wait) / s), pop: (phrase, wait = 0) => t < at(phrase) + wait ? 0 : back((t - at(phrase) - wait) / .35), after: (a, s = .4) => smooth((t - a) / s) };
+// ---------- stage, used by views.js ----------
+const STAGE = {
+  step: 0,
+  get bounds() { return [0, TALL ? HEADING_END + 8 : 0, ART_W, ART_H]; },
+  missing: () => TALL && !STICK.native ? unframed() : [],
+  markup: () => `<svg id="stage" viewBox="0 0 ${ART_W} ${PAGE_H}" width="${ART_W}" height="${PAGE_H}"><defs><filter id="boil" x="0" y="0" width="${ART_W}" height="${ART_H}" filterUnits="userSpaceOnUse"><feTurbulence id="grain" type="fractalNoise" baseFrequency=".013" numOctaves="1" seed="1"/><feDisplacementMap in="SourceGraphic" scale="7" xChannelSelector="R" yChannelSelector="G"/></filter><clipPath id="frame"><rect width="${ART_W}" height="${ART_H}"/></clipPath></defs><g clip-path="url(#frame)"><g id="art" filter="url(#boil)"></g></g><rect y="${ART_H}" width="${ART_W}" height="${PAGE_H - ART_H}" fill="${PAPER}"/><line x1="0" x2="${ART_W}" y1="${ART_H}" y2="${ART_H}" stroke="${INK}" stroke-width="7"/>${TALL ? '<g id="heading"></g>' : ''}</svg>`,
+  frame(v, t, d, drawing) {
     const z = STICK.check ? 1 : 1 + .022 * t / d + .02 * (1 - smooth(t / .28));
-    return TALL ? framed(v, z, v.draw(ctx)) : cam(z, 960, ART_H / 2, v.draw(ctx));
-  };
-  window.animation = {
-    durationMs: total,
-    renderAt(ms) { grain.setAttribute('seed', String(1 + Math.floor(ms / 170) % 4)); art.innerHTML = drawAt(ms); if (TALL) document.getElementById('heading').innerHTML = heading(ms); },
-    soundEvents: () => [{ kind: 'music', mood: STICK.music }, ...VIEWS.flatMap(v => [
-      ...(v.sounds.scene ? [{ kind: 'scene', t: v.start }, { kind: 'whoosh', t: Math.max(0, v.start - 250), ms: 600, strength: .35 }] : []),
-      ...(v.sounds.pops || []).map(p => ({ kind: 'pop', t: spoken(p, v.start, v.end), strength: .5 }))])],
-    /** Views as {at, start, end, still, from, clipped, error}: the longest hold in ms, ignoring idle motion, and labels that leave the picture. */
-    inspect() {
-      const clipped = ms => {
-        art.innerHTML = drawAt(ms);
-        return [...art.querySelectorAll('text')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 8 && (r.left < -8 || r.right > ART_W + 8 || r.top < (TALL ? HEADING_END : -8) || r.bottom > ART_H + 8); }).map(e => e.textContent);
-      };
-      STICK.check = true;
-      const report = VIEWS.map(v => {
-        let last = '', since = v.start, still = 0, from = v.start, error = '', off = [];
-        try {
-          (v.sounds.pops || []).forEach(p => spoken(p, v.start, v.end));
-          for (let ms = v.start; ms < v.end; ms += 100) {
-            const now = drawAt(ms);
-            if (/NaN|undefined/.test(now)) throw new Error(`draws an undefined value at ${ms - v.start} ms.`);
-            if (now !== last) { last = now; since = ms; } else if (ms - since > still) { still = ms - since; from = since; }
-          }
-          const late = clipped(mix(v.start, v.end, .95));  // a label that is only sliding past is fine
-          off = [...new Set(clipped(mix(v.start, v.end, .5)).filter(label => late.includes(label)))];
-        } catch (problem) { error = problem.message; }
-        return { error, at: v.at, start: v.start, end: v.end, still, from: from - v.start, clipped: off };
-      });
-      STICK.check = false;
-      return report;
-    },
-  };
-}
+    return TALL ? framed(v, z, drawing) : cam(z, 960, ART_H / 2, drawing);
+  },
+  tick(ms) {
+    document.getElementById('grain').setAttribute('seed', String(1 + Math.floor(ms / 170) % 4));
+    if (TALL) document.getElementById('heading').innerHTML = heading(ms);
+  },
+};

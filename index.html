@@ -156,16 +156,19 @@
               <option value="neon">Neon linework</option>
               <option value="informative">Informative</option>
               <option value="stick-figure">Stick Figure (wide or vertical)</option>
+              <option value="cartoon">Cartoon on painted places (vertical)</option>
             </select>
             <div id="length-field" style="margin-top:14px" hidden>
-              <label for="video-shape">Video shape</label>
-              <select id="video-shape">
-                <option value="wide" selected>Wide 16:9 · YouTube videos</option>
-                <option value="vertical">Vertical 9:16 · Shorts and Reels</option>
-              </select>
-              <label for="video-length" style="margin-top:14px">Video length</label>
+              <div id="shape-field" style="margin-bottom:14px">
+                <label for="video-shape">Video shape</label>
+                <select id="video-shape">
+                  <option value="wide" selected>Wide 16:9 · YouTube videos</option>
+                  <option value="vertical">Vertical 9:16 · Shorts and Reels</option>
+                </select>
+              </div>
+              <label for="video-length">Video length</label>
               <select id="video-length"></select>
-              <p class="hint">Longer videos cost more to draw. Gemini does not search the web here, so paste the facts for news topics into the box above.</p>
+              <p class="hint"><span id="length-hint"></span> Gemini does not search the web here, so paste the facts for news topics into the box above.</p>
             </div>
             <figure class="style-example"><img id="style-image" alt="" hidden><figcaption id="style-description" aria-live="polite"></figcaption></figure>
           </div>
@@ -366,7 +369,8 @@
       'paper-cut': 'Layered cut-paper shapes and simple silhouettes. Each story event gets its own view, and Gemini checks the finished frames.',
       neon: 'Glowing outlines on charcoal. One visual change follows each spoken beat.',
       informative: 'How vaccines train your immune system. Diagrams, icons, and comparisons explain an idea step by step.',
-      'stick-figure': 'Who Guards the AI? Wide or vertical stick figures with props and places that act out every line. Gemini draws the views, the app checks each one, and Gemini reviews the finished frames.'
+      'stick-figure': 'Who Guards the AI? Wide or vertical stick figures with props and places that act out every line. Gemini draws the views, the app checks each one, and Gemini reviews the finished frames.',
+      cartoon: 'Icarus, a very short myth. Thick-outlined characters act out a deadpan story on painted places, with pauses for the jokes. Always vertical. Gemini writes, paints and draws it, the app checks each view, and Gemini reviews the finished frames.'
     };
     function showArtStyle(value) {
       const style = ({abstract:'paper-cut', story:'paper-cut', explainer:'informative'})[value] || value;
@@ -374,23 +378,32 @@
       $('#video-style').value = selected;
       $('#style-description').textContent = styleDescriptions[selected];
       $('#style-image').hidden = selected === 'auto';
-      $('#length-field').hidden = selected !== 'stick-figure';
+      $('#length-field').hidden = !['stick-figure', 'cartoon'].includes(selected);
+      $('#shape-field').hidden = selected === 'cartoon';
+      $('#length-hint').textContent = selected === 'cartoon'
+        ? 'Uses the paid Gemini image model: up to 4 paintings for 1 minute, 5 for 1½ and 6 for 2.'
+        : 'Longer videos cost more to draw.';
+      showLengths();
       if (selected !== 'auto') $('#style-image').src = '/examples/styles/' + selected + '.jpg';
     }
     $('#video-style').addEventListener('change', event => showArtStyle(event.target.value));
     // Vertical scripts stay short enough to finish inside the 3 minute limit for Shorts.
     const videoLengths = {
       wide: [[120, 'About 2 minutes'], [180, 'About 3 minutes'], [240, 'About 4 minutes']],
-      vertical: [[60, 'About 1 minute'], [90, 'About 1½ minutes'], [120, 'About 2 minutes'], [150, 'About 2½ minutes']]
+      vertical: [[60, 'About 1 minute'], [90, 'About 1½ minutes'], [120, 'About 2 minutes'], [150, 'About 2½ minutes']],
+      cartoon: [[60, 'About 1 minute'], [90, 'About 1½ minutes'], [120, 'About 2 minutes']]
     };
     function showLengths() {
-      const select = $('#video-length'), chosen = select.value || '120';
-      select.replaceChildren(...videoLengths[$('#video-shape').value].map(([seconds, label]) => new Option(label, seconds)));
-      select.value = chosen;
-      if (!select.value) select.value = '120';
+      const select = $('#video-length'), chosen = select.value, cartoon = $('#video-style').value === 'cartoon';
+      const kind = cartoon ? 'cartoon' : $('#video-shape').value;
+      if (select.dataset.kind === kind) return;
+      const switched = cartoon || select.dataset.kind === 'cartoon';  // a cartoon has its own usual length
+      select.dataset.kind = kind;
+      select.replaceChildren(...videoLengths[kind].map(([seconds, label]) => new Option(label, seconds)));
+      select.value = switched ? '' : chosen;
+      if (!select.value) select.value = cartoon ? '60' : '120';
     }
     $('#video-shape').addEventListener('change', showLengths);
-    showLengths();
     showArtStyle($('#video-style').value);
     function loadIllustrated(name) {
       setAiEnabled(false);
@@ -601,8 +614,8 @@
         style:$('#video-style').value,
         ...speechSettings()
       };
-      if (payload.style === 'stick-figure') {
-        payload.shape = $('#video-shape').value;
+      if (payload.style === 'stick-figure') payload.shape = $('#video-shape').value;
+      if (['stick-figure', 'cartoon'].includes(payload.style)) {
         if (payload.script_mode === 'adapt') payload.duration_seconds = Number($('#video-length').value);
       }
       state.generationAttempts += 1;
@@ -699,7 +712,7 @@
       showArtStyle(draft.generation?.brief?.style || job.settings?.style || 'auto');
       $('#video-shape').value = (draft.generation?.brief?.shape || job.settings?.shape) === 'vertical' ? 'vertical' : 'wide';
       showLengths();
-      const length = String(draft.generation?.brief?.duration_seconds ?? job.settings?.duration_seconds ?? 120);
+      const length = String(draft.generation?.brief?.duration_seconds ?? job.settings?.duration_seconds ?? '');
       if ([...$('#video-length').options].some(option => option.value === length)) $('#video-length').value = length;
       for (const key of ['voice', 'music']) {
         if (job.settings?.[key]) $('#' + key).value = job.settings[key];

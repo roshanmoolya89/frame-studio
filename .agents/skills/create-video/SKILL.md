@@ -16,7 +16,7 @@ Ask for the topic if it is missing. Ask which voice to use unless the user has s
 - `--engine gemini` (default): natural voice with word-timed captions. It sends the narration to Google using the key in `.env` and may incur charges.
 - `--engine say`: free, offline macOS voice. It sounds more robotic and captions have estimated word timing.
 
-This tool makes explainers and character stories in the `storybook`, `ink` or `silhouette` look. For painted or Paper Cut videos, point the user to the app's Create Video page. For a wide 2 to 4 minute stick figure video, such as one for YouTube, use the section at the end. For a look none of these offer, write a one-off scene that follows the same rules.
+This tool makes explainers and character stories in the `storybook`, `ink` or `silhouette` look. For painted or Paper Cut videos, point the user to the app's Create Video page. For a wide 2 to 4 minute stick figure video, such as one for YouTube, or a short vertical cartoon on painted places, use the sections at the end. For a look none of these offer, write a one-off scene that follows the same rules.
 
 ## 2. Write the files
 
@@ -57,8 +57,21 @@ Run it in the background; a one-minute video takes about five minutes. Afterward
 - `views.js`: one `view('<section>_<number>', v => ...)` per event, or `'<line>@<phrase>'` to cut partway through a line. Time actions with `v.on('phrase')` and `v.pop('phrase')`. The characters, props and places are in `pipeline/runtime/stick.js`; add reusable drawings there. The app's Stick Figure style sends the same kit and the `ai-guard` example to Gemini, and `pipeline/stick.py` holds the checks both routes share.
 - For news or research, read the original source first, keep its caveats in the narration, and never draw a chart with invented values.
 
-Follow the same `rules`. Run `.venv/bin/python tools/stick_video.py preview <folder>`, fix every `staging:` line (long holds and labels that leave the picture), and check every sheet against the frame problems in the `rules` output. Then run `render <folder>` in the background.
+Follow the same `rules`. Run `.venv/bin/python tools/stick_video.py preview <folder>`, fix every `staging:` line (long holds, labels that leave the picture, and cuts in the middle of a phrase), and check every sheet against the frame problems in the `rules` output. Then run `render <folder>` in the background.
 
 For a vertical version for Shorts or Reels, add `views-tall.js` and pass `--vertical` to both commands. The recording is reused. Give every view a `tall(...)` line: a slice of the wide view when the action still reads large, or a redrawn layout with the props above the character. See `pipeline/runtime/stick_tall.js` and `examples/ai-guard/views-tall.js`, and check every vertical sheet too.
 
 `--engine gemini` on either command uses the natural Gemini voice, with real word timing. It is paid and sends the narration to Google, so ask first. Finish the script and pictures with the free voice, then run `preview` again with `--engine gemini`, because the timing changes. An unchanged script and voice reuse the recording at no cost, and the video is saved separately as `<folder>-gemini.mp4`.
+
+## Cartoons on painted places
+
+`tools/stick_video.py` also makes vertical 1080x1920 cartoons: thick-outlined characters acting out a short, deadpan story. Use `examples/icarus-cartoon/` as the model. The app's Cartoon style sends the same kit and example to Gemini, and `pipeline/cartoon.py` holds its prompts and limits.
+
+- `script.json`: as above, plus `subtitle`, `places` (an `id` and a `description` of the empty setting) and `pauses` (silent seconds after a line id, up to 2.5, for a visual gag). Keep the title to about 20 characters.
+- `places/<id>.jpg`: one painting per place, 1080x870. `tools/stick_video.py paint <folder>` makes the missing ones with Gemini. It is paid, one image request each, so say how many and ask first. Look at every painting before placing characters in it.
+- `views.js`: each view is one `place('<id>', { zoom, x, y }, ...)`. The comment at the top of `pipeline/runtime/cartoon.js` lists the characters, poses, moods, props and effects; add reusable drawings there and to that comment.
+- Change the camera on every cut, act with the whole body, use the pauses for reactions, and never show a punchline before it is spoken. Use original characters, not those of an existing cartoon.
+
+Stand things on each other with `on`, send hands to a thing with `{ at: topOf(...) }`, and put sweat, hearts and question marks beside a head with `mark`; never guess these positions. Give each place one helper that draws its furniture.
+
+Run `preview`, fix every `staging:` line (for cartoons these also name things that are never seen, marks over a face, and hands that miss), check every sheet against the `rules`, then `render`. `--engine gemini` works as above.

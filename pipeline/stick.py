@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Callable
@@ -20,6 +20,7 @@ from .timeline import MAX_SPOKEN_CUES, VERTICAL, WIDE, Cue, Timeline, TimelineEr
 ROOT = Path(__file__).resolve().parent.parent
 KIT = Path(__file__).resolve().parent / "runtime/stick.js"
 TALL_KIT = KIT.with_name("stick_tall.js")
+ENGINE = KIT.with_name("views.js")
 EXAMPLE = ROOT / "examples/ai-guard"
 MAX_LINE_CHARS = 130
 MAX_READING_MS = 300_000
@@ -51,7 +52,19 @@ class ViewsError(ValueError):
 
 
 # ---------- script and timeline ----------
+def finishes_sentence(line: str) -> bool:
+    """False for a line whose sentence carries on in the next one, such as one that ends with a comma or '...'."""
+    line = line.rstrip("\"'”’)] ")
+    return line[-1:] in tuple(".!?") and not line.endswith("..")
+
+
 def check_lines(script: dict) -> None:
+    lines = {f"{section['id']}_{n}": line for section in script["sections"] for n, line in enumerate(section["lines"], start=1)}
+    for name in script.get("pauses", {}):
+        if name not in lines:
+            raise ValueError(f"There is no line {name} to pause after.")
+        if not finishes_sentence(lines[name]):
+            raise ValueError(f"The pause after {name} stops the voice in the middle of a sentence. Finish the sentence in one line first.")
     for spoken in (line for section in script["sections"] for line in section["lines"]):
         if len(spoken) > MAX_LINE_CHARS:
             raise ValueError(f"{spoken!r} is {len(spoken)} characters (limit {MAX_LINE_CHARS}).")
@@ -73,7 +86,7 @@ def draft_timeline(script: dict) -> Timeline:
     return parse_json(json.dumps({"schema_version": 1, "video": video, "cues": cues}), WIDE)
 
 
-def _fit(line: str) -> list[str]:
+def fit_line(line: str) -> list[str]:
     """Split a line that is too long for the captions at its last pause, or else at a space."""
     line = " ".join(line.split())
     parts = []
@@ -93,7 +106,7 @@ def script_from_text(source: str) -> dict:
     sections = []
     for paragraph in re.split(r"\n\s*\n", source.strip()):
         lines = [part for row in paragraph.splitlines() for sentence in re.split(r"(?<=[.!?…])\s+", row.strip())
-                 for part in _fit(sentence)]
+                 for part in fit_line(sentence)]
         if lines:
             sections.append({"id": f"s{len(sections) + 1}", "heading": lines[0][:60], "lines": lines})
     count = sum(len(section["lines"]) for section in sections)
@@ -151,7 +164,7 @@ def parse_script(raw: str, duration_seconds: int) -> dict:
         lines = section.get("lines") if isinstance(section, dict) else None
         if not isinstance(lines, list) or any(not isinstance(line, str) for line in lines):
             raise TimelineError("Every section needs a list of spoken lines.")
-        lines = [part for line in lines for part in _fit(line)]
+        lines = [part for line in lines for part in fit_line(line)]
         if lines:
             sections.append({"id": f"s{len(sections) + 1}", "heading": str(section.get("heading", ""))[:80], "lines": lines})
     if not sections:
@@ -171,27 +184,45 @@ def vertical(timeline: Timeline) -> Timeline:
     return replace(timeline, width=VERTICAL[0], height=VERTICAL[1])
 
 
-def vertical_captions(timeline: Timeline) -> Timeline:
+def split_cue(cue: Cue, cuts: list[int]) -> list[Cue]:
+    """Split a caption before each of these word positions, keeping it in time with the voice."""
+    tokens = cue.text.split()
+    weights = [len(token) + 1 for token in tokens]
+    timed = len(cue.words) == len(tokens)
+    span = (cue.end_ms - cue.start_ms) * .92
+    starts = [cue.start_ms] + [cue.words[i].start_ms if timed else round(cue.start_ms + span * sum(weights[:i]) / sum(weights))
+                               for i in cuts] + [cue.end_ms]
+    parts = []
+    for number, (a, b) in enumerate(zip([0, *cuts], [*cuts, len(tokens)])):
+        words = tuple(replace(word, end_ms=min(word.end_ms, starts[number + 1])) for word in cue.words[a:b]) if timed else ()
+        parts.append(Cue(f"{cue.id}-{number + 1}", cue.track, starts[number], starts[number + 1], " ".join(tokens[a:b]), words, cue.phrase_only))
+    return parts
+
+
+# A caption reads best when the next one starts with a joining word: "sprinted to the river / to wash away".
+_JOINING = {"and", "but", "or", "so", "because", "that", "which", "who", "when", "while", "until", "than", "if", "as", "to", "into", "for", "from", "with", "without", "against", "about", "over", "after", "before", "on", "in", "at", "by"}
+
+
+def _break_bonus(before: str, after: str) -> int:
+    if before[-1] in ",.:;?!":
+        return 14
+    return 9 if after.lower().strip("\"'“‘(") in _JOINING and before.lower() not in _JOINING else 0
+
+
+def vertical_captions(timeline: Timeline, limit: int = TALL_CAPTION_CHARS) -> Timeline:
     """Split long lines so each caption fits two short rows. The views keep using the unsplit timeline."""
     cues = []
     for cue in timeline.cues:
         tokens = cue.text.split()
         weights = [len(token) + 1 for token in tokens]
-        parts = -(-len(cue.text) // TALL_CAPTION_CHARS)
+        parts = -(-len(cue.text) // limit)
         cuts = [0]
         for number in range(1, parts):
             target = sum(weights) * number / parts
             # Close to an even split, but rather after punctuation than in the middle of a phrase.
             cuts.append(min(range(cuts[-1] + 1, len(tokens) - parts + number + 1),
-                            key=lambda i: abs(sum(weights[:i]) - target) - (12 if tokens[i - 1][-1] in ",.:?" else 0)))
-        cuts.append(len(tokens))
-        timed = len(cue.words) == len(tokens)
-        span = (cue.end_ms - cue.start_ms) * .92
-        starts = [cue.start_ms] + [cue.words[i].start_ms if timed else round(cue.start_ms + span * sum(weights[:i]) / sum(weights))
-                                   for i in cuts[1:-1]] + [cue.end_ms]
-        for number, (a, b) in enumerate(zip(cuts, cuts[1:])):
-            words = tuple(replace(word, end_ms=min(word.end_ms, starts[number + 1])) for word in cue.words[a:b]) if timed else ()
-            cues.append(Cue(f"{cue.id}-{number + 1}", cue.track, starts[number], starts[number + 1], " ".join(tokens[a:b]), words, cue.phrase_only))
+                            key=lambda i: abs(sum(weights[:i]) - target) - _break_bonus(tokens[i - 1], tokens[i])))
+        cues += split_cue(cue, cuts[1:])
     return replace(vertical(timeline), cues=tuple(cues))
 
 
@@ -205,10 +236,15 @@ def page(script: dict, views: str, timeline: Timeline, tall: str = "") -> str:
         data["headings"] = {section["id"]: section["heading"] for section in script["sections"] if section["lines"][0][:60] != section["heading"]}
         data["native"] = not tall
         kit, style, views = kit + "\n" + TALL_KIT.read_text(encoding="utf-8"), style + TALL_STYLE, f"{views}\n{tall}"
+    return assemble(data, style, kit, views)
+
+
+def assemble(data: dict, style: str, kit: str, views: str) -> str:
+    """One self-contained page: the narration, a drawing kit, the shared view engine and the views."""
     data = json.dumps(data).replace("<", "\\u003c")
     # The views get their own scope, so a helper may reuse a name from the kit.
     return (f'<!doctype html><html><head><meta charset="utf-8"><style>{style}</style></head><body>'
-            f"<script>window.STICK = {data};</script><script>{kit}\n{{{VIEWS_START}{views}{VIEWS_END}}}\n"
+            f"<script>window.STICK = {data};</script><script>{kit}\n{ENGINE.read_text(encoding='utf-8')}\n{{{VIEWS_START}{views}{VIEWS_END}}}\n"
             "finish();</script></body></html>")
 
 
@@ -217,7 +253,7 @@ def split_page(html: str) -> tuple[str, str, str]:
     head, start, rest = html.partition(VIEWS_START)
     code, end, tail = rest.rpartition(VIEWS_END)
     if not start or not end:
-        raise ValueError("This page has no stick figure views.")
+        raise ValueError("This page has no views.")
     return head + start, code, end + tail
 
 
@@ -238,6 +274,7 @@ def inspect(html: str) -> list[dict]:
     def work(tab):
         errors = []
         tab.on("pageerror", lambda error: errors.append(str(error)))
+        tab.set_viewport_size({"width": WIDE[0], "height": VERTICAL[1]})  # what is off the screen cannot be tested for being hidden
         tab.set_content(html)
         if errors:
             raise RenderError(f"The views failed:\n{errors[0]}")
@@ -259,7 +296,12 @@ def staging_problems(views: list[dict]) -> list[str]:
     still = [f"{view['at']}: holds still for {view['still'] / 1000:.1f} seconds starting {view['from'] / 1000:.1f} seconds "
              "into the view; add an action there or cut." for view in views if view["still"] > MAX_STILL_MS]
     return still + [f"{view['at']}: the words {label!r} run off the edge of the picture; move or shrink them."
-                    for view in views for label in view["clipped"]]
+                    for view in views for label in view["clipped"]] + [
+        f"{view['at']}: {name}'s face is cut off by the edge of the picture; move them or zoom out." for view in views for name in view["cut"]] + [
+        f"{view['at']}: cuts in the middle of a phrase, right after {view['mid']!r}; start this view at a sentence or after a comma." for view in views if view["mid"]] + [
+        f"{view['at']}: {thing} is drawn but never seen, because something covers it or it is outside the picture; bring it to the front or leave it out." for view in views for thing in view["unseen"]] + [
+        f"{view['at']}: the {mark} covers {name}'s face; put it beside the head." for view in views for mark, name in view["covered"]] + [
+        f"{view['at']}: {name}'s hand cannot reach the point it is sent to; stand {name} closer to it." for view in views for name in view["missed"]]
 
 
 # ---------- views written by Gemini ----------
@@ -270,7 +312,9 @@ def _listing(script: dict, timeline: Timeline) -> str:
         rows.append(f"Section: {section['heading']}")
         for number, line in enumerate(section["lines"], start=1):
             cue = times[f"{section['id']}_{number}"]
-            rows.append(f"  {cue.id} ({cue.start_ms / 1000:.1f}-{cue.end_ms / 1000:.1f}s): {line}")
+            pause = script.get("pauses", {}).get(cue.id)
+            rows.append(f"  {cue.id} ({cue.start_ms / 1000:.1f}-{cue.end_ms / 1000:.1f}s): {line}"
+                        + (f"  [then {pause:g} silent seconds for a visual gag]" if pause else ""))
     return "\n".join(rows)
 
 
@@ -330,6 +374,7 @@ Drawing:
 
 Drawing kit (already loaded):
 {KIT.read_text(encoding="utf-8")}
+{ENGINE.read_text(encoding="utf-8")}
 """
 
 
@@ -342,9 +387,17 @@ def _parse_views(raw: str) -> tuple[str, list[tuple[str, str]]]:
     return helpers, [(view["at"], view["code"]) for view in views]
 
 
-def _problems(script: dict, timeline: Timeline, helpers: str, views: list[tuple[str, str]]) -> tuple[str, list[str], list[str]]:
+@dataclass(frozen=True)
+class Look:
+    """What differs between styles drawn as views: the instructions, the worked example and the page."""
+    guide: str
+    example: str
+    page: Callable[[dict, str, Timeline], str]
+
+
+def _problems(script: dict, timeline: Timeline, helpers: str, views: list[tuple[str, str]], make_page=page) -> tuple[str, list[str], list[str]]:
     """Return the page, what stops it from drawing, and what a viewer would notice."""
-    html = page(script, "\n".join([helpers, *(code for _, code in views)]), timeline)
+    html = make_page(script, "\n".join([helpers, *(code for _, code in views)]), timeline)
     pieces = [("helpers", helpers), *views]
     broken = [f"{name}: {match.group(0)!r} is not allowed." for name, code in pieces if (match := _FORBIDDEN.search(code))]
     broken += syntax_problems(pieces)
@@ -356,12 +409,13 @@ def _problems(script: dict, timeline: Timeline, helpers: str, views: list[tuple[
         return html, str(error).splitlines()[1:] or [str(error)], []
 
 
-def draw_views(script: dict, timeline: Timeline, brief, ask: Callable[[str, dict], str], feedback: str = "") -> tuple[str, list[str]]:
+def draw_views(script: dict, timeline: Timeline, brief, ask: Callable[[str, dict], str], feedback: str = "", look: Look | None = None) -> tuple[str, list[str]]:
     """Have Gemini draw the video, checking every view on this machine and paying only to redo the ones that fail.
 
     Returns the page and any staging problems left. Uses at most 1 + MAX_REPAIRS `ask` calls, and only one repair
     when the views already draw.
     """
+    look = look or Look(_guide(brief.shape), _example(brief.shape), page)
     listing = _listing(script, timeline)
     task = f"""Narration to draw (line id, time, words):
 {listing}
@@ -372,7 +426,7 @@ Audience: {brief.audience}
 Must avoid: {brief.must_avoid or "(none)"}
 """
     # The fixed part comes first, so repeated requests can use Gemini's cheaper cached input.
-    first = f"{_guide(brief.shape)}\n{_example(brief.shape)}\n\nNow draw a new video in the same style. Do not reuse the example's story.\n{task}"
+    first = f"{look.guide}\n{look.example}\n\nNow draw a new video in the same style. Do not reuse the example's story.\n{task}"
     if feedback:
         first += f"\nA previous version failed. Avoid this: {feedback}\n"
     helpers, views, prompt, best = "", [], first, None
@@ -394,7 +448,7 @@ Must avoid: {brief.must_avoid or "(none)"}
             views = [(at, "\n".join(replaced[at]) if at in replaced else code) for at, code in views]
         if not views:
             continue
-        html, broken, staging = _problems(script, timeline, helpers, views)
+        html, broken, staging = _problems(script, timeline, helpers, views, look.page)
         if not broken:
             already_drew = best is not None
             if not already_drew or len(staging) < len(best[1]):
@@ -406,7 +460,7 @@ Must avoid: {brief.must_avoid or "(none)"}
         problems = broken or staging
         blamed = {problem.split(": ")[0] for problem in problems}
         shown = [view for view in views if view[0] in blamed] if blamed <= {at for at, _ in views} else views
-        prompt = f"""{_guide(brief.shape)}
+        prompt = f"""{look.guide}
 {task}
 The views below were checked and have these problems:
 {chr(10).join(problems)[:6000]}

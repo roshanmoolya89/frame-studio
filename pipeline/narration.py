@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import array
 import base64
 import difflib
 import hashlib
@@ -129,6 +130,58 @@ def local_reading(timeline, voice, job_dir, cache, rate, limit_ms=MAX_READING_MS
     job_dir.mkdir(parents=True, exist_ok=True)
     assemble_audio(result.cues, paths, result.duration_ms, job_dir / "narration.wav")
     return result
+
+
+def _quietest(sound: array.array, channels: int, rate: int, start_ms: int, end_ms: int) -> int:
+    """The frame in the middle of the quietest 40 ms, preferring the centre of the range when several are equally quiet."""
+    size, middle = rate // 25, (start_ms + end_ms) // 2 * rate // 1000
+    last = len(sound) // channels
+    options = range(max(0, start_ms * rate // 1000), max(1, min(last, end_ms * rate // 1000) - size), rate // 100)
+    # Loudness is rounded so that faint noise does not pull the cut towards a word.
+    best = min(options, default=None, key=lambda at: (max(map(abs, sound[at * channels:(at + size) * channels:4]), default=0) // 200, abs(at + size // 2 - middle)))
+    return min(last, max(0, middle)) if best is None else best + size // 2
+
+
+def insert_pauses(timeline: Timeline, audio: Path | None, pauses: dict) -> Timeline:
+    """Add silence after the named lines, in seconds, to the recording (if there is one) and the timeline that follows it."""
+    lines = [cue for cue in timeline.cues if cue.track == "bottom"]
+    gaps = {cue.id: round(float(pauses[cue.id]) * 1000) for cue in lines if pauses.get(cue.id)}
+    if not gaps:
+        return timeline
+    if audio:
+        with wave.open(str(audio)) as wav:
+            params, sound = wav.getparams(), array.array("h", wav.readframes(wav.getnframes()))
+        if params.sampwidth != 2:
+            raise ValueError("The recording must be 16-bit audio.")
+        channels, fade = params.nchannels, params.framerate // 200
+    pieces, moved, shift, cut = [], [], 0, 0
+    for index, cue in enumerate(lines):
+        moved.append(Cue(cue.id, cue.track, cue.start_ms + shift, cue.end_ms + shift, cue.text,
+                         tuple(Word(w.text, w.start_ms + shift, w.end_ms + shift) for w in cue.words), cue.phrase_only))
+        gap = gaps.get(cue.id, 0)
+        if not gap:
+            continue
+        shift += gap
+        if not audio or index + 1 == len(lines):
+            continue  # after the last line the picture simply holds longer
+        # Cut at the quietest moment of the breath between two lines, because word times can be slightly off.
+        # Both sides fade, so the silence starts without a click.
+        spoken = cue.words[-1].end_ms if cue.words else cue.end_ms
+        frame = _quietest(sound, channels, params.framerate, spoken - 80, lines[index + 1].start_ms + 80)
+        for k in range(min(fade, frame - cut, len(sound) // channels - frame)):
+            for channel in range(channels):
+                for at in ((frame - 1 - k) * channels + channel, (frame + k) * channels + channel):
+                    sound[at] = sound[at] * k // fade
+        pieces += [sound[cut * channels:frame * channels], array.array("h", bytes(gap * params.framerate // 1000 * channels * 2))]
+        cut = frame
+    if audio:
+        partial = audio.with_suffix(".partial.wav")
+        with wave.open(str(partial), "wb") as wav:
+            wav.setparams(params)
+            for piece in [*pieces, sound[cut * channels:]]:
+                wav.writeframes(piece.tobytes())
+        partial.replace(audio)
+    return Timeline(timeline.duration_ms + shift, timeline.width, timeline.height, timeline.fps, tuple(moved))
 
 
 def create_narration(
