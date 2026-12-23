@@ -10,7 +10,8 @@ SCRIPT_RULE = (
     "Give each section one event in one place. Start a new section when the narration moves to a different event, "
     "place, time, or group of characters, because each section is drawn as its own view. "
     "Give every section something the viewer can see happen; turn an abstract line into a visible result. "
-    "Never put two events in one caption line; break the line at the pause between them so the picture can cut there."
+    "Never put two events in one caption line; break the line at the pause between them so the picture can cut there. "
+    "Never stop for a joke or a silence inside a sentence; finish the sentence first."
 )
 
 FRAMING_RULES = """Framing (applies to every style):
@@ -18,7 +19,8 @@ FRAMING_RULES = """Framing (applies to every style):
 - Show only the characters and objects the current line needs. Once an opening view has established someone, leave them out of the next view unless they act in it. If a character witnesses an event, show the event itself in its own view.
 - Never add small figures to an existing wide view to show something happening far away. Draw the people performing the action large and standing on the ground of their own setting, never on a background skyline, mountain ridge, or roofline.
 - Keep scale believable: buildings, trees, and mountains are clearly larger than people, and people sharing a view and a distance match in size.
-- Make each cut a clear change of shot size, angle, or setting. A nearly identical view looks like a mistake. Place cuts at pauses in the narration, between sentences or clauses.
+- Make each cut a clear change of shot size, angle, or setting. A nearly identical view looks like a mistake. Place cuts at pauses in the narration, between sentences or clauses. Never cut in the middle of a phrase, and stay in one view until a short sentence ends.
+- Show events in the order they happen, with a cause before its result: the bird loses its feathers before anyone holds the finished wings.
 - Keep screen direction consistent: characters who are talking stay on their own sides, and someone who leaves to the right keeps travelling right in the next view.
 - Extend scenery past every edge the camera can reach.
 - Keep each character's colors, clothing, and props the same across cuts, and give characters who could be confused different silhouettes (for example, only one of them wears a crown)."""

@@ -22,6 +22,8 @@ REQUEST_SECRETS: dict[str, str] = {}
 def generation_duration_for_topic(topic: str, style: str = 'auto') -> int:
     if style == 'stick-figure':
         return 120
+    if style == 'cartoon':
+        return 60
     word_count = len(topic.split())
     if word_count <= 15:
         return 60
@@ -54,7 +56,7 @@ def _write_json(path: Path, data) -> None:
 
 def make_handlers(jobs_dir: Path, tts_cache: Path) -> dict:
     def generate(job: dict, ctx: JobContext) -> dict:
-        from .generate import REVIEWED_STYLES, GenerationBrief, GenerationError, generate_video_inputs, review_scenes
+        from .generate import DRAWN_STYLES, REVIEWED_STYLES, GenerationBrief, GenerationError, generate_video_inputs, review_scenes
         from .service import PipelineError, validate_job
         from .tts import tts_engine
 
@@ -76,7 +78,7 @@ def make_handlers(jobs_dir: Path, tts_cache: Path) -> dict:
         )
         voice, rate, tail = request.get('voice', ''), request.get('rate', 175), request.get('tail_margin_ms', 100)
         narration = {'narration_voice': voice, 'narration_dir': str(job_dir)} if tts_engine() == 'gemini' else {}
-        if (brief.script_mode == 'exact' or brief.style == 'stick-figure') and not narration:
+        if (brief.script_mode == 'exact' or brief.style in DRAWN_STYLES) and not narration:
             narration = dict(narration_voice=voice, narration_dir=str(job_dir), local_speech=(tts_cache, rate))
         metrics = {'tts_calls': 0, 'alignment_calls': 0, 'planning_and_review_calls': 0, 'image_calls': 0}
         durations = {}

@@ -32,9 +32,11 @@ Use `docker compose down -v` only if you also want to delete saved videos and sp
 
 ### Art style
 
-On Create Video, choose **Detailed painting** for original gouache illustrations with gentle pose changes, **Paper Cut** for layered paper silhouettes and broad, narrated story beats, **Informative** for diagram-based explainers, **Neon linework** for word-timed line drawings on charcoal, or **Stick Figure** for longer explainers: wide 1920x1080 for YouTube (about two to four minutes) or vertical 1080x1920 for Shorts and Reels (about one to two and a half minutes). Neon uses generated SVG animation on the bundled runtime so each topic can have its own objects and movements. Close-ups use an outer silhouette and lighter interior contours. The preset includes layered ear and fingertip drawings that move as a unit. **Auto** keeps the existing topic-based choice. An explicit art style selects its renderer even when the server default is freeform.
+On Create Video, choose **Detailed painting** for original gouache illustrations with gentle pose changes, **Paper Cut** for layered paper silhouettes and broad, narrated story beats, **Informative** for diagram-based explainers, **Neon linework** for word-timed line drawings on charcoal, **Cartoon on painted places** for a short, funny vertical story in thick-outline 2D animation, or **Stick Figure** for longer explainers: wide 1920x1080 for YouTube (about two to four minutes) or vertical 1080x1920 for Shorts and Reels (about one to two and a half minutes). Neon uses generated SVG animation on the bundled runtime so each topic can have its own objects and movements. Close-ups use an outer silhouette and lighter interior contours. The preset includes layered ear and fingertip drawings that move as a unit. **Auto** keeps the existing topic-based choice. An explicit art style selects its renderer even when the server default is freeform.
 
 Stick Figure writes and records the script first, then asks `GEMINI_HTML_MODEL` to draw every view with the kit in `pipeline/runtime/stick.js`. The app checks each view on your machine: code errors, phrases that are not spoken, long still moments, and labels that leave the picture. Only the views that fail go back to Gemini, at most twice. With `VISION_REVIEW=1` the finished frames then get the same review as Paper Cut, up to two more calls. Gemini does not search the web here, so paste the facts for a news topic into the topic box. **Use my words** accepts a finished script; leave a blank line between sections.
+
+Cartoon works the same way, with three additions. The script also names a title, the places in the story, and short silent pauses for jokes. `GEMINI_IMAGE_MODEL` then paints each place once: up to four for a one-minute video, five for a minute and a half, and six for two minutes. These image requests are paid. Paintings are kept in a cache, so a retry reuses any whose description is unchanged. Gemini sees the paintings when it draws the views, so characters stand on the real floor. The characters, props and effects are in `pipeline/runtime/cartoon.js`; `pipeline/cartoon.py` holds the prompts and limits.
 
 **Video shape** sets the frame before Gemini draws, so both shapes cost about the same for the same length. Vertical drawings get their own layout, shorter captions and a section heading, and leave the bottom of the frame free for the app's buttons. To get both shapes of one topic, generate it twice; each is a separate script, recording and set of drawings.
 
@@ -140,10 +142,20 @@ Add `--engine gemini` to either command for the natural Gemini voice (`--voice K
 
 Add `--vertical` to either command for a 1080x1920 version for Shorts and Reels. It reuses the same recording, splits the captions into shorter ones, and adds `-vertical` to the file name. The folder also needs a `views-tall.js` that reframes each view; `examples/ai-guard/views-tall.js` is the model.
 
+The same tool makes cartoons. A folder with `places` in `script.json` and a picture for each in `places/<id>.jpg` is drawn with the cartoon kit, always at 1080x1920:
+
+```sh
+.venv/bin/python tools/stick_video.py preview examples/icarus-cartoon
+.venv/bin/python tools/stick_video.py render examples/icarus-cartoon
+```
+
+`paint <folder>` paints any missing places with your Gemini key. It is paid: one image request for each.
+
 ## Example files
 
 - `examples/noise-cancelling/` — script, scene plan, and custom scene code for `tools/claude_video.py`.
 - `examples/ai-guard/` — script, wide views and vertical reframing for `tools/stick_video.py`. The app also shows them to Gemini as the example for Stick Figure.
+- `examples/icarus-cartoon/` — script, painted places and views for a cartoon. The app shows its script and views to Gemini as the example for Cartoon, and uses one painting as the style reference.
 - `examples/ship.html` — runtime-based animation (camera journey, dive, word-synced beats).
 - `examples/ship-script.json` — JSON cue script.
 - `examples/ship-script.txt` — equivalent Inline cue script.

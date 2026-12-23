@@ -1,0 +1,117 @@
+{
+  "title": "Icarus",
+  "subtitle": "a very short myth",
+  "music": "curious",
+  "voice": "Samantha",
+  "places": [
+    {
+      "id": "cliff",
+      "description": "A sunny stone terrace on a Greek cliff above a calm teal sea. A red column and a small tiled house on the left, a low horizon with far islands, warm pale sky."
+    },
+    {
+      "id": "palace",
+      "description": "A palace hall in ancient Crete with a terracotta wall and a painted band of teal waves. A red column with a black capital at each side, soft daylight from a high opening."
+    },
+    {
+      "id": "maze",
+      "description": "Inside a gloomy labyrinth of big rounded stone blocks. A dark doorway on the far left and far right, a long dark corridor in the centre, dusty violet and ochre, a shaft of pale light."
+    },
+    {
+      "id": "tower",
+      "description": "A bare prison room in a stone tower. A closed wooden door with iron bands on the left, one large open arched window with a wide sill right of centre, showing pale sky and a line of sea."
+    },
+    {
+      "id": "sky",
+      "description": "Open summer sky high above a calm teal sea. Chunky pale clouds near the sides, a straight low horizon, one tiny far island."
+    },
+    {
+      "id": "sun",
+      "description": "High in a hot orange and violet sky, right next to an enormous glowing sun that fills the right side. Small clouds far below."
+    },
+    {
+      "id": "beach",
+      "description": "The beach of a tiny Greek island. Flat cream sand on the right, calm shallow sea on the left, a pale peach evening sky, one small bent pine at the far right edge."
+    }
+  ],
+  "sections": [
+    {
+      "id": "hook",
+      "heading": "Meet Icarus",
+      "lines": [
+        "This is Icarus. In about a minute, he will fly too close to the sun.",
+        "To be fair, his dad started it."
+      ]
+    },
+    {
+      "id": "maze",
+      "heading": "The Maze",
+      "lines": [
+        "His dad, Daedalus, was a brilliant inventor. So the king asked him for a maze.",
+        "It was for his monster.",
+        "The maze was so good that even Daedalus nearly got lost in it."
+      ]
+    },
+    {
+      "id": "tower",
+      "heading": "Locked Up",
+      "lines": [
+        "Then he told someone the way out. The king took it badly.",
+        "Guards on the doors. Guards on the ships.",
+        "Nobody was guarding the sky."
+      ]
+    },
+    {
+      "id": "wings",
+      "heading": "The Wings",
+      "lines": [
+        "So he found some feathers, and made wings.",
+        "He stuck them on with wax. A great glue, until it gets warm."
+      ]
+    },
+    {
+      "id": "rules",
+      "heading": "Two Rules",
+      "lines": [
+        "Dad had two rules. Too low, and the sea soaks your wings.",
+        "Too high, and the sun melts them.",
+        "Icarus said, \"Got it!\""
+      ]
+    },
+    {
+      "id": "flight",
+      "heading": "The Flight",
+      "lines": [
+        "And for a moment, it was perfect.",
+        "Then Icarus looked up."
+      ]
+    },
+    {
+      "id": "sun",
+      "heading": "Too High",
+      "lines": [
+        "He did not get it.",
+        "First went the feathers. Then the wax. Then the smile."
+      ]
+    },
+    {
+      "id": "end",
+      "heading": "The End",
+      "lines": [
+        "They named that sea after him. It's still called the Icarian Sea.",
+        "And the marshmallow?",
+        "Perfect."
+      ]
+    }
+  ],
+  "pauses": {
+    "hook_2": 0.8,
+    "maze_2": 1,
+    "maze_3": 0.8,
+    "tower_3": 1.8,
+    "wings_2": 0.8,
+    "rules_3": 1.5,
+    "flight_2": 1.5,
+    "sun_1": 1,
+    "sun_2": 2.5
+  }
+}
