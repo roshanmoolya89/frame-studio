@@ -42,7 +42,9 @@ FRAME_CHECKS = """Problems to look for in the finished frames:
 - hands miss what they hold, push or strike, feet float, limbs detach, or shapes pass through each other
 - two characters are easy to confuse because their outlines, headwear or colors match
 - the frame is mostly empty, shows an unpainted edge, or artwork collides with the headline or captions
-- nothing meaningful changes for several lines in a row"""
+- nothing meaningful changes for several lines in a row
+- text on screen states a number, name or claim that the narration does not
+- the view only shows a card or board of text where characters or objects could act the line out"""
 
 # Actors further apart than this share of a location force the camera back until they look tiny.
 MAX_SPREAD = {"wide": .55, "medium": .35}

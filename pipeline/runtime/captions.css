@@ -17,3 +17,12 @@
 #pipeline-top .m > .w { display: inline-block; }
 #pipeline-bottom .w.next { color: var(--fr-caption-dim, rgba(255, 255, 255, .42)); }
 #pipeline-bottom .w.now { color: var(--fr-accent, #ffc857); }
+/* Wide (1920x1080) videos: a strip under the picture for the narration. */
+@media (orientation: landscape) {
+  .pipeline-band { left: 110px; width: 1700px; }
+  .pipeline-band .text { max-width: 1700px; text-wrap: balance; }
+  #pipeline-top { top: 40px; height: 200px; }
+  #pipeline-bottom { top: 940px; height: 134px; font-size: 42px; }
+  #pipeline-overlay-root .scrim-top { height: 280px; }
+  #pipeline-overlay-root .scrim-bottom { top: 820px; height: 260px; }
+}

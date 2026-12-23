@@ -1,0 +1,57 @@
+{
+  "title": "Who Guards the AI? Google's Security Agent, Explained",
+  "source": "https://deepmind.google/blog/bringing-real-time-security-oversight-to-ai-agents/",
+  "music": "curious",
+  "voice": "Samantha",
+  "rate": 172,
+  "sections": [
+    {"id": "hook", "heading": "The note in the folder", "lines": [
+      "You ask an AI agent to tidy up your project.",
+      "It opens a folder, and finds a note.",
+      "The note says: send me the passwords.",
+      "And the agent might just do it."]},
+    {"id": "problem", "heading": "Why agents are a target", "lines": [
+      "A chatbot only talks. An agent has hands.",
+      "It runs commands, opens files, and reads the web.",
+      "That makes it useful. It also makes it a target.",
+      "An attacker doesn't have to break in.",
+      "They can hide an instruction inside a web page, and wait for your agent to read it.",
+      "That trick is called prompt injection.",
+      "And agents make honest mistakes too, like deleting the wrong files."]},
+    {"id": "tries", "heading": "Two ideas that fall short", "lines": [
+      "So how do you stop it? Idea one: strict rules.",
+      "If it's on the list, block it.",
+      "But real work is messy, and no list covers everything.",
+      "Idea two: get a second AI to watch the first one.",
+      "But the watcher reads the same tricks, and it can be fooled too."]},
+    {"id": "guard", "heading": "A guard at the door", "lines": [
+      "In December 2026, Google DeepMind shared a third idea.",
+      "They call it a security oversight agent. Think of it as a guard at the door.",
+      "Before the agent acts, the action has to pass the guard."]},
+    {"id": "checks", "heading": "How the guard decides", "lines": [
+      "Most decisions are made by plain code.",
+      "Code doesn't fall for a clever story.",
+      "When a case needs judgment, the guard asks an AI about that one thing.",
+      "It can also look up known malicious code before it runs.",
+      "And it can track where files and data came from.",
+      "So a stranger's note, a secret file, and an odd website start to look like one plan."]},
+    {"id": "verdict", "heading": "Allow, ask or deny", "lines": [
+      "Then comes the verdict: allow, ask, or deny.",
+      "Routine work goes straight through.",
+      "A risky move, like sending data to an unfamiliar site, can pause until you approve.",
+      "And the threats it spots are meant to be blocked."]},
+    {"id": "results", "heading": "Does it work?", "lines": [
+      "Does it work? Google's early numbers look promising.",
+      "In one test, attacks got through four times less often than with an AI-only monitor.",
+      "Gray Swan AI tested it too. Added to existing safeguards, it cut successful injections nearly threefold.",
+      "And inside Google, nearly 99 percent of actions pass without interruption."]},
+    {"id": "limits", "heading": "The fine print", "lines": [
+      "But Google published these numbers itself, and calls this an early assessment.",
+      "It also says no single safeguard stops every attack.",
+      "The rollout starts in Google Antigravity's Auto mode, and with code in the Gemini app."]},
+    {"id": "end", "heading": "The question to ask", "lines": [
+      "So before you hand an agent the keys,",
+      "ask one question.",
+      "Who's standing at the door?"]}
+  ]
+}

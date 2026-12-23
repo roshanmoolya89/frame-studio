@@ -119,6 +119,11 @@ def build_music(events: list[dict], duration_ms: int, mood_name: str, out: Path)
     return out
 
 
+def _limit(cap: int, duration_ms: int) -> int:
+    """Videos over two minutes get room for one effect every two seconds, so their endings keep sound."""
+    return cap if duration_ms <= 120_000 else max(cap, duration_ms // 2000)
+
+
 def _thin(events: list[dict], kind: str, gap_ms: int, cap: int) -> list[dict]:
     kept: list[dict] = []
     for event in sorted((e for e in events if e.get("kind") == kind), key=lambda e: e["t"]):
@@ -128,8 +133,8 @@ def _thin(events: list[dict], kind: str, gap_ms: int, cap: int) -> list[dict]:
 
 
 def build_sfx(events: list[dict], duration_ms: int, out: Path) -> Path | None:
-    whooshes = _thin(events, "whoosh", 400, MAX_WHOOSHES)
-    pops = _thin(events, "pop", 280, MAX_POPS)
+    whooshes = _thin(events, "whoosh", 400, _limit(MAX_WHOOSHES, duration_ms))
+    pops = _thin(events, "pop", 280, _limit(MAX_POPS, duration_ms))
     if not whooshes and not pops:
         return None
     filters, labels = [], []
@@ -190,6 +195,6 @@ def mix_soundtrack(voice: Path, duration_ms: int, out: Path, events: list[dict],
             if path:
                 path.unlink(missing_ok=True)
     return {"music": mood or "off", "sfx": bool(sfx_path),
-            "whooshes": len(_thin(events, "whoosh", 400, MAX_WHOOSHES)) if sfx else 0,
-            "pops": len(_thin(events, "pop", 280, MAX_POPS)) if sfx else 0,
+            "whooshes": len(_thin(events, "whoosh", 400, _limit(MAX_WHOOSHES, duration_ms))) if sfx else 0,
+            "pops": len(_thin(events, "pop", 280, _limit(MAX_POPS, duration_ms))) if sfx else 0,
             "loudness_lufs": -16}

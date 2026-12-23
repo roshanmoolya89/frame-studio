@@ -70,7 +70,10 @@ class Timeline:
         )
 
 
-def parse_json(source: str) -> Timeline:
+VERTICAL, WIDE = (1080, 1920), (1920, 1080)
+
+
+def parse_json(source: str, size: tuple[int, int] = VERTICAL) -> Timeline:
     try:
         raw = json.loads(source)
     except json.JSONDecodeError as error:
@@ -98,7 +101,17 @@ def parse_json(source: str) -> Timeline:
             phrase_only=item.get("phrase_only") is True,
             words=_parse_words(item.get("words"), index),
         ))
-    return _validate(video, parsed)
+    return _validate(video, parsed, size)
+
+
+def parse_sized(source: str) -> Timeline:
+    """Parse a timeline in either supported size: vertical, or wide when it declares 1920x1080."""
+    try:
+        video = json.loads(source)["video"]
+        wide = (video["width"], video["height"]) == WIDE
+    except (ValueError, KeyError, TypeError):
+        wide = False
+    return parse_json(source, WIDE if wide else VERTICAL)
 
 
 MAX_WORDS_PER_CUE = 80
@@ -185,7 +198,7 @@ def parse_inline(source: str) -> Timeline:
     return _validate(video, cues)
 
 
-def _validate(video: dict[str, Any], cues: list[Cue]) -> Timeline:
+def _validate(video: dict[str, Any], cues: list[Cue], size: tuple[int, int] = VERTICAL) -> Timeline:
     required = ("duration_ms", "width", "height", "fps")
     for name in required:
         value = video.get(name)
@@ -194,8 +207,8 @@ def _validate(video: dict[str, Any], cues: list[Cue]) -> Timeline:
     duration_ms = video["duration_ms"]
     if duration_ms <= 0:
         raise TimelineError("video.duration_ms must be positive.")
-    if (video["width"], video["height"], video["fps"]) != (1080, 1920, 30):
-        raise TimelineError("This pipeline supports only 1080x1920 at 30 fps.")
+    if (video["width"], video["height"], video["fps"]) != (*size, 30):
+        raise TimelineError(f"This pipeline supports only {size[0]}x{size[1]} at 30 fps.")
     if not cues:
         raise TimelineError("At least one cue is required.")
     if len(cues) > MAX_CUES:

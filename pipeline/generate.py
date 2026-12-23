@@ -7,23 +7,27 @@ import time
 from dataclasses import dataclass
 from hashlib import sha256
 
+from . import stick
 from .framing import FRAMING_RULES, SCRIPT_RULE, STAGING_RULES, cut_between_groups, staging_problems
 from .generation_metrics import count_request
 from .plan import MUSIC_MOODS, PLACEMENTS, TEMPLATES, THEMES, TRANSITIONS, PlanError, catalog, icon_names, plan_to_html, validate_plan
-from .render import validate_animation
+from .render import RenderError, validate_animation
 from .review import review_html, review_plan
 from .story_plan import catalog as story_catalog, schema as story_schema, story_to_html, stage_story, validate_story
 from .runtime_assets import apply_neon_style, api_reference, ensure_runtime_tags
-from .timeline import Timeline, TimelineError, parse_json
+from .timeline import MAX_SPOKEN_CUES, Timeline, TimelineError, parse_json
 
 
-PROMPT_VERSION = "14"
+PROMPT_VERSION = "17"
 MAX_GENERATION_SECONDS = 120
+MAX_STICK_SECONDS = 240  # wide stick figure videos are made for YouTube and may run longer
+MAX_VERTICAL_STICK_SECONDS = 150  # a script may run a little long, and Shorts end at 3 minutes
 MAX_CUE_CHARS = {"top": 34, "bottom": 42}
 MAX_GENERATED_HTML_BYTES = 2 * 1024 * 1024
 MAX_GENERATED_TIMELINE_BYTES = 1024 * 1024
 MAX_PROVIDER_RESPONSE_BYTES = 4 * 1024 * 1024
 PROVIDER_TIMEOUT_MS = 240_000
+VIEWS_TIMEOUT_MS = 900_000  # one request writes every view, and a timed-out request is still billed
 _MODEL_ID = re.compile(r"^[A-Za-z0-9._/-]{1,120}$")
 
 
@@ -46,9 +50,13 @@ class GenerationBrief:
     must_avoid: str
     style: str = "auto"
     script_mode: str = "adapt"
+    shape: str = "wide"  # stick figure videos only: wide or vertical
 
 
-STYLE_FORMATS = {"painting": "story", "paper-cut": "story", "abstract": "story", "informative": "explainer", "neon": "explainer"}
+STYLE_FORMATS = {"painting": "story", "paper-cut": "story", "abstract": "story", "informative": "explainer", "neon": "explainer",
+                 "stick-figure": "explainer"}
+# Styles drawn as code, whose finished frames get one review after validation.
+REVIEWED_STYLES = ("paper-cut", "stick-figure")
 STYLES = ("auto", "explainer", "story", *STYLE_FORMATS)
 STORY_GUIDANCE = (
     "For a story, narrate it as a story: introduce the characters and the setting, show what they do and say "
@@ -72,10 +80,15 @@ def _validate_brief(brief: GenerationBrief, model: str, api_key: str) -> None:
     ):
         if not isinstance(value, str) or len(value) > limit:
             raise GenerationError(f"{label} must be under {limit + 1} characters.", stage="request")
+    if brief.shape not in stick.SHAPES:
+        raise GenerationError(f"Shape must be one of {', '.join(stick.SHAPES)}.", stage="request")
+    longest = MAX_GENERATION_SECONDS
+    if brief.style == "stick-figure":
+        longest = MAX_VERTICAL_STICK_SECONDS if brief.shape == "vertical" else MAX_STICK_SECONDS
     if (isinstance(brief.duration_seconds, bool) or not isinstance(brief.duration_seconds, int)
-            or not 15 <= brief.duration_seconds <= MAX_GENERATION_SECONDS):
+            or not 15 <= brief.duration_seconds <= longest):
         raise GenerationError(
-            f"Duration must be an integer from 15 to {MAX_GENERATION_SECONDS} seconds.",
+            f"Duration must be an integer from 15 to {longest} seconds.",
             stage="request",
         )
     if not isinstance(model, str) or not _MODEL_ID.fullmatch(model):
@@ -88,7 +101,8 @@ def _validate_brief(brief: GenerationBrief, model: str, api_key: str) -> None:
         raise GenerationError("Keep the API key out of the brief fields.", stage="request")
 
 
-def _gemini_json(api_key: str, model: str, prompt: str | list, schema: dict, stage: str) -> str:
+def _gemini_json(api_key: str, model: str, prompt: str | list, schema: dict, stage: str,
+                 timeout_ms: int = PROVIDER_TIMEOUT_MS) -> str:
     try:
         from google import genai
         from google.genai import types
@@ -101,7 +115,7 @@ def _gemini_json(api_key: str, model: str, prompt: str | list, schema: dict, sta
     try:
         client = genai.Client(
             api_key=api_key,
-            http_options=types.HttpOptions(timeout=PROVIDER_TIMEOUT_MS),
+            http_options=types.HttpOptions(timeout=timeout_ms),
         )
     except Exception as error:
         detail = str(error).replace(api_key, "[redacted]")[:1200]
@@ -196,6 +210,9 @@ def generate_video_inputs(
     """on_stage(label, progress) is called between steps (it may raise to cancel)."""
     stage = on_stage or (lambda label, progress: None)
     _validate_brief(brief, model, api_key)
+    if brief.style == "stick-figure":
+        return _stick_inputs(brief, model, api_key, validation_feedback, narration_voice, narration_dir,
+                             stage, local_speech, metrics, retry_manifest)
     exact = brief.script_mode == "exact"
     stage("Preparing your words" if exact else "Writing the script", 5)
     duration_ms = brief.duration_seconds * 1000
@@ -358,17 +375,24 @@ Must avoid: {brief.must_avoid or "(none)"}
         raise GenerationError("Generated output unexpectedly contains sensitive request data.",
                               stage="html", script=canonical_timeline)
 
-    metadata: dict[str, object] = {
-        "provider": "Google Gemini",
-        "model": model,
-        "html_model": html_model,
+    metadata = _metadata(brief, model, html_model, narration_voice if narration_dir else "", canonical_timeline, html)
+    metadata.update({
         "generation_mode": "freeform" if plan is None else "plan",
         "video_format": video_format,
         "art_style": brief.style if brief.style in STYLE_FORMATS else ("abstract" if video_format == "story" else "informative"),
         "scene_plan": None if plan is None else {k: v for k, v in plan.items() if k != "_review"},
         "required_objects": required_objects if mode != "freeform" and video_format == "story" else None,
         "vision_review": None if plan is None else plan.get("_review"),
-        "narration_voice": narration_voice if narration_dir else "",
+    })
+    return timeline, html, metadata
+
+
+def _metadata(brief: GenerationBrief, model: str, html_model: str, voice: str, canonical_timeline: str, html: str) -> dict:
+    return {
+        "provider": "Google Gemini",
+        "model": model,
+        "html_model": html_model,
+        "narration_voice": voice,
         "prompt_version": PROMPT_VERSION,
         "created_unix": time.time_ns() // 1_000_000_000,
         "brief": {
@@ -380,12 +404,78 @@ Must avoid: {brief.must_avoid or "(none)"}
             "must_avoid": brief.must_avoid,
             "style": brief.style,
             "script_mode": brief.script_mode,
+            "shape": brief.shape,
         },
         "source_sha256": {
             "timeline": sha256(canonical_timeline.encode("utf-8")).hexdigest(),
             "html": sha256(html.encode("utf-8")).hexdigest(),
         },
     }
+
+
+def _stick_inputs(brief: GenerationBrief, model: str, api_key: str, feedback: str, voice: str, narration_dir: str,
+                  stage, local_speech, metrics, retry_manifest) -> tuple[Timeline, str, dict[str, object]]:
+    """Stick figure video, wide or vertical: write the script, record it, then draw views timed to the recording.
+
+    The script is handed back on later failures (retry_manifest), so a retry reuses it and its cached recording.
+    """
+    html_model = os.environ.get("GEMINI_HTML_MODEL", model).strip() or model
+    exact, upright = brief.script_mode == "exact", brief.shape == "vertical"
+    stage("Preparing your words" if exact else "Writing the script", 5)
+    raw = retry_manifest or ""
+    try:
+        if raw:
+            script = json.loads(raw)
+        elif exact:
+            script = stick.script_from_text(brief.topic)
+        else:
+            raw = _gemini_json(api_key, model, stick.script_prompt(brief, feedback), stick.SCRIPT_SCHEMA, "script generation")
+            script = stick.parse_script(raw, brief.duration_seconds)
+        timeline = stick.draft_timeline(script)
+        if upright:
+            timeline = stick.vertical(timeline)
+            if (captions := len(stick.vertical_captions(timeline).cues)) > MAX_SPOKEN_CUES:
+                raise ValueError(f"the words need {captions} captions (limit {MAX_SPOKEN_CUES}). Shorten the script.")
+    except (ValueError, KeyError, TypeError) as error:
+        raise GenerationError(f"Generated script is invalid: {error}", stage="request" if exact else "timeline", script=raw) from error
+
+    def failed(message: str, where: str, cause: Exception, html: str = "") -> GenerationError:
+        error = GenerationError(message, stage=where, script=timeline.canonical_json(), html=html)
+        error.retry_manifest = json.dumps(script)
+        error.__cause__ = cause
+        return error
+
+    if voice and narration_dir:
+        from pathlib import Path
+        from .narration import ReadingLengthError, create_narration, local_reading
+        stage("Recording the narration", 22)
+        try:
+            if local_speech:
+                timeline = local_reading(timeline, voice, Path(narration_dir), *local_speech, limit_ms=stick.MAX_READING_MS)
+            else:
+                timeline = create_narration(timeline, voice, Path(narration_dir), source=stick.transcript(script), api_key=api_key,
+                                            metrics=metrics, limit_ms=stick.MAX_READING_MS, tail_ms=stick.ENDING_MS)
+        except ReadingLengthError as error:
+            raise failed(str(error), "duration", error)
+        except Exception as error:
+            raise failed(f"Unable to prepare narration: {error}", "narration", error)
+    stage("Drawing the views", 45)
+
+    def ask(prompt: str, schema: dict) -> str:
+        return _gemini_json(api_key, html_model, prompt, schema, "drawing", VIEWS_TIMEOUT_MS)
+    try:
+        html, staging = stick.draw_views(script, timeline, brief, ask, feedback if retry_manifest else "")
+    except (stick.ViewsError, GenerationError) as error:
+        # Drawing is the expensive step and repairs itself, so this stage is never retried automatically.
+        raise failed(str(error), "views", error, error.html)
+    if upright:  # the page keeps the spoken lines, and the captions are split to fit the narrow frame
+        timeline = stick.vertical_captions(timeline)
+    canonical_timeline = timeline.canonical_json()
+    if api_key in html or api_key in canonical_timeline:
+        raise GenerationError("Generated output unexpectedly contains sensitive request data.", stage="views")
+    metadata = _metadata(brief, model, html_model, voice if narration_dir else "", canonical_timeline, html)
+    metadata.update({"generation_mode": "freeform", "video_format": "explainer", "art_style": brief.style, "scene_plan": None,
+                     "required_objects": None, "vision_review": {"issues": staging} if staging else None, "stick_script": script})
     return timeline, html, metadata
 
 
@@ -478,21 +568,33 @@ Author the visual beats against this exact normalized timeline (bottom cues incl
 
 
 
-def review_paper_cut(html: str, timeline: Timeline, model: str, api_key: str) -> tuple[str, dict]:
-    """Check a finished Paper Cut draft's frames. Costs at most two Gemini calls and never fails the draft."""
+def review_scenes(html: str, timeline: Timeline, style: str, model: str, api_key: str) -> tuple[str, dict]:
+    """Check a finished coded draft's frames. Costs at most two Gemini calls and never fails the draft."""
     review: dict = {"enabled": True}
     html_model = os.environ.get("GEMINI_HTML_MODEL", model).strip() or model
+    drawn = style == "stick-figure"
+    known: list[str] = []
 
     def ask(parts: list, schema: dict) -> str:
         return _gemini_json(api_key, html_model, parts, schema, "vision review")
+
+    def check(path, checked: Timeline) -> None:
+        validate_animation(path, checked)
+        if drawn and len(stick.staging_problems(stick.inspect(path.read_text(encoding="utf-8")))) > len(known):
+            raise RenderError("a view now holds still too long or a label leaves the picture.")
     try:
-        revised = review_html(html, timeline, ask, validate_animation, MAX_GENERATED_HTML_BYTES, review)
+        known = stick.staging_problems(stick.inspect(html)) if drawn else []
+        look = {"medium": f"{'16:9' if timeline.width > timeline.height else '9:16'} stick figure video", "keep": "the drawing kit's functions and the spoken phrases that time each action",
+                "split": stick.split_page} if drawn else {}
+        revised = review_html(html, timeline, ask, check, MAX_GENERATED_HTML_BYTES, review, **look)
         if api_key in revised:
             raise ValueError("The repaired animation contained sensitive request data.")
-        return revised, review
     except Exception as error:  # review is best-effort; keep the validated draft
         review.update(applied=[], error=str(error).replace(api_key, "[redacted]")[:500])
-        return html, review
+        revised = html
+    if known:
+        review["issues"] = [*review.get("issues", []), *stick.staging_problems(stick.inspect(revised))]
+    return revised, review
 
 
 _STR = {"type": "string"}

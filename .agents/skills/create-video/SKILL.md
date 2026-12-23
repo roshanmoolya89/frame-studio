@@ -16,7 +16,7 @@ Ask for the topic if it is missing. Ask which voice to use unless the user has s
 - `--engine gemini` (default): natural voice with word-timed captions. It sends the narration to Google using the key in `.env` and may incur charges.
 - `--engine say`: free, offline macOS voice. It sounds more robotic and captions have estimated word timing.
 
-This tool makes explainers and character stories in the `storybook`, `ink` or `silhouette` look. For painted or Paper Cut videos, point the user to the app's Create Video page. For a look neither offers, such as stick figure, write a one-off scene that follows the same rules.
+This tool makes explainers and character stories in the `storybook`, `ink` or `silhouette` look. For painted or Paper Cut videos, point the user to the app's Create Video page. For a wide 2 to 4 minute stick figure video, such as one for YouTube, use the section at the end. For a look none of these offer, write a one-off scene that follows the same rules.
 
 ## 2. Write the files
 
@@ -48,3 +48,17 @@ Then run `preview` with the printed draft ID and check the sheets again, because
 `.venv/bin/python tools/claude_video.py render <draft-id>`
 
 Run it in the background; a one-minute video takes about five minutes. Afterwards, look at frames from the MP4. Give the user the file path, length and voice, and mention that you cannot listen to the audio. The video appears in the Library when the app runs natively with `.venv/bin/python app.py`. Docker keeps a separate library.
+
+## Wide stick figure videos
+
+`tools/stick_video.py` makes 1920x1080 videos with the free macOS voice and no AI calls by default. Use `examples/ai-guard/` as the model.
+
+- `script.json`: `title`, `music`, `voice`, `rate`, and `sections` with an `id`, a `heading` (used for YouTube chapters) and spoken `lines` (at most 130 characters each). About 400 words run a little under two and a half minutes.
+- `views.js`: one `view('<section>_<number>', v => ...)` per event, or `'<line>@<phrase>'` to cut partway through a line. Time actions with `v.on('phrase')` and `v.pop('phrase')`. The characters, props and places are in `pipeline/runtime/stick.js`; add reusable drawings there. The app's Stick Figure style sends the same kit and the `ai-guard` example to Gemini, and `pipeline/stick.py` holds the checks both routes share.
+- For news or research, read the original source first, keep its caveats in the narration, and never draw a chart with invented values.
+
+Follow the same `rules`. Run `.venv/bin/python tools/stick_video.py preview <folder>`, fix every `staging:` line (long holds and labels that leave the picture), and check every sheet against the frame problems in the `rules` output. Then run `render <folder>` in the background.
+
+For a vertical version for Shorts or Reels, add `views-tall.js` and pass `--vertical` to both commands. The recording is reused. Give every view a `tall(...)` line: a slice of the wide view when the action still reads large, or a redrawn layout with the props above the character. See `pipeline/runtime/stick_tall.js` and `examples/ai-guard/views-tall.js`, and check every vertical sheet too.
+
+`--engine gemini` on either command uses the natural Gemini voice, with real word timing. It is paid and sends the narration to Google, so ask first. Finish the script and pictures with the free voice, then run `preview` again with `--engine gemini`, because the timing changes. An unchanged script and voice reuse the recording at no cost, and the video is saved separately as `<folder>-gemini.mp4`.

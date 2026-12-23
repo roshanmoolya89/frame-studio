@@ -3,3 +3,6 @@ __pycache__/
 *.py[cod]
 outputs/
 .env
+
+# System files
+.DS_Store

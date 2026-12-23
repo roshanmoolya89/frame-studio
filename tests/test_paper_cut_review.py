@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from pipeline.framing import FRAME_CHECKS
-from pipeline.generate import GenerationError, review_paper_cut
+from pipeline.generate import GenerationError, review_scenes
 from pipeline.jobs import JobStore, Worker
 from pipeline.service import PipelineError
 from pipeline.tasks import make_handlers
@@ -34,7 +34,7 @@ class PaperCutReviewTests(unittest.TestCase):
     def review(self, *answers):
         replies = [a if isinstance(a, Exception) else json.dumps(a) for a in answers]
         with patch("pipeline.generate._gemini_json", side_effect=replies) as calls:
-            html, report = review_paper_cut(HTML, TIMELINE, "gemini-test", "test-provider-key")
+            html, report = review_scenes(HTML, TIMELINE, "paper-cut", "gemini-test", "test-provider-key")
         self.assertEqual(calls.call_count, len(answers), report)
         return html, report, [c.args[2] for c in calls.call_args_list]
 
@@ -83,7 +83,7 @@ class PaperCutReviewTests(unittest.TestCase):
             for n in range(13)]
         timeline = parse_json(json.dumps(dict(TIMELINE.as_dict(), cues=cues)))
         with patch("pipeline.generate._gemini_json", return_value='{"problems": []}') as call:
-            review_paper_cut(HTML, timeline, "gemini-test", "test-provider-key")
+            review_scenes(HTML, timeline, "paper-cut", "gemini-test", "test-provider-key")
         self.assertEqual([p["type"] for p in call.call_args.args[2]], ["text", "image", "image"])
 
 
@@ -95,7 +95,7 @@ class PaperCutJobTests(unittest.TestCase):
             job = store.enqueue("generate", {"topic": "Sisyphus", "auto_render": True})
             metadata = dict(GENERATION, art_style=style, source_sha256=dict(GENERATION["source_sha256"]))
             with (patch("pipeline.generate.generate_video_inputs", return_value=(TIMELINE, HTML, metadata)),
-                  patch("pipeline.generate.review_paper_cut",
+                  patch("pipeline.generate.review_scenes",
                         return_value=("<p>fixed</p>", {"issues": list(issues)})) as review,
                   patch("pipeline.service.validate_job", side_effect=validate),
                   patch("pipeline.tts.tts_engine", return_value="espeak-ng"),

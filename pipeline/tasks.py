@@ -19,7 +19,9 @@ RETRYABLE_VALIDATION = ('Cue ', 'HTML validation failed', 'Animation duration', 
 REQUEST_SECRETS: dict[str, str] = {}
 
 
-def generation_duration_for_topic(topic: str) -> int:
+def generation_duration_for_topic(topic: str, style: str = 'auto') -> int:
+    if style == 'stick-figure':
+        return 120
     word_count = len(topic.split())
     if word_count <= 15:
         return 60
@@ -52,7 +54,7 @@ def _write_json(path: Path, data) -> None:
 
 def make_handlers(jobs_dir: Path, tts_cache: Path) -> dict:
     def generate(job: dict, ctx: JobContext) -> dict:
-        from .generate import GenerationBrief, GenerationError, generate_video_inputs, review_paper_cut
+        from .generate import REVIEWED_STYLES, GenerationBrief, GenerationError, generate_video_inputs, review_scenes
         from .service import PipelineError, validate_job
         from .tts import tts_engine
 
@@ -64,15 +66,17 @@ def make_handlers(jobs_dir: Path, tts_cache: Path) -> dict:
             topic=request.get('topic', ''),
             visual_style=request.get('visual_style') or DEFAULT_STYLE,
             audience=request.get('audience') or DEFAULT_AUDIENCE,
-            duration_seconds=request.get('duration_seconds', generation_duration_for_topic(request.get('topic', ''))),
+            duration_seconds=request.get('duration_seconds', generation_duration_for_topic(
+                request.get('topic', ''), request.get('style', 'auto'))),
             must_include=request.get('must_include', ''),
             must_avoid=request.get('must_avoid', ''),
             style=request.get('style', 'auto'),
             script_mode=request.get('script_mode','adapt'),
+            shape=request.get('shape', 'wide'),
         )
         voice, rate, tail = request.get('voice', ''), request.get('rate', 175), request.get('tail_margin_ms', 100)
         narration = {'narration_voice': voice, 'narration_dir': str(job_dir)} if tts_engine() == 'gemini' else {}
-        if brief.script_mode == 'exact' and not narration:
+        if (brief.script_mode == 'exact' or brief.style == 'stick-figure') and not narration:
             narration = dict(narration_voice=voice, narration_dir=str(job_dir), local_speech=(tts_cache, rate))
         metrics = {'tts_calls': 0, 'alignment_calls': 0, 'planning_and_review_calls': 0, 'image_calls': 0}
         durations = {}
@@ -119,6 +123,8 @@ def make_handlers(jobs_dir: Path, tts_cache: Path) -> dict:
                     errors = report.get('errors', [str(error)])
                     if attempt < 2 and any(e.startswith(RETRYABLE_VALIDATION) for e in errors):
                         feedback = '; '.join(errors)[:2000]
+                        # Keep a script that is already recorded; only its drawings need another try.
+                        retry_manifest = json.dumps(generation['stick_script']) if 'stick_script' in generation else None
                         continue
                     manifest_path = job_dir / 'manifest.json'
                     if manifest_path.is_file():
@@ -145,10 +151,11 @@ def make_handlers(jobs_dir: Path, tts_cache: Path) -> dict:
                                          'script': script, 'report': report, 'errors': report['errors']})
 
         # Reviewed once, after validation, so a retried draft never pays for a second review.
-        if generation.get('art_style') == 'paper-cut' and os.environ.get('VISION_REVIEW', '1').strip() != '0':
+        if generation.get('art_style') in REVIEWED_STYLES and os.environ.get('VISION_REVIEW', '1').strip() != '0':
             record_stage('Reviewing the frames', 93)
             with measure_requests(metrics):
-                reviewed, generation['vision_review'] = review_paper_cut(html, timeline, model, api_key)
+                reviewed, generation['vision_review'] = review_scenes(
+                    html, timeline, generation['art_style'], model, api_key)
             if reviewed != html:
                 html = reviewed
                 generation['source_sha256']['html'] = hashlib.sha256(html.encode()).hexdigest()

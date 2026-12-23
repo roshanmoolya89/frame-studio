@@ -39,7 +39,7 @@ def _playwright():
 
 
 _BASE_CSS = """
-html, body { width: 1080px !important; height: 1920px !important; margin: 0 !important; overflow: hidden !important; }
+html, body { width: %dpx !important; height: %dpx !important; margin: 0 !important; overflow: hidden !important; }
 *, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }
 """
 _RENDER_FRAME = """async ({timeMs, timeline}) => {
@@ -48,10 +48,10 @@ _RENDER_FRAME = """async ({timeMs, timeline}) => {
 }"""
 
 
-def _prepare_overlay(page, job_root: Path) -> None:
+def _prepare_overlay(page, job_root: Path, timeline: Timeline) -> None:
     """Add the shared caption overlay (same files the browser preview uses)."""
     runtime = job_root / "runtime"
-    page.add_style_tag(content=_BASE_CSS)
+    page.add_style_tag(content=_BASE_CSS % (timeline.width, timeline.height))
     page.add_style_tag(url=(runtime / "captions.css").as_uri())
     page.add_script_tag(url=(runtime / "captions.js").as_uri())
     page.evaluate("async () => await window.FrameCaptions.ready()")
@@ -141,7 +141,7 @@ def validate_animation(html_path: Path, timeline: Timeline) -> None:
                     f"Animation duration {contract['durationMs']} ms does not match "
                     f"manifest duration {timeline.duration_ms} ms."
                 )
-            _prepare_overlay(page, job_root)
+            _prepare_overlay(page, job_root, timeline)
             layout_errors = []
             for cue in timeline.cues:
                 metrics = page.evaluate(
@@ -232,7 +232,7 @@ def render_video(html_path: Path, timeline: Timeline, manifest: dict, silent_vid
             })""")
             if contract["renderAt"] != "function" or contract["durationMs"] != timeline.duration_ms:
                 raise RenderError("Animation contract or duration changed after validation.")
-            _prepare_overlay(page, job_root)
+            _prepare_overlay(page, job_root, timeline)
             capture = _frame_capture(page)
             silent_video.parent.mkdir(parents=True, exist_ok=True)
             stderr = tempfile.TemporaryFile()
@@ -323,7 +323,7 @@ def capture_frames(html_path: Path, timeline: Timeline, times_ms: list[float]) -
             page.on("pageerror", lambda error: errors.append(f"Browser exception: {error}"))
             install_runtime(job_root)
             page.goto(html_path.as_uri(), wait_until="load", timeout=30_000)
-            _prepare_overlay(page, job_root)
+            _prepare_overlay(page, job_root, timeline)
             canonical = timeline.as_dict()
             frames = []
             for time_ms in times_ms:

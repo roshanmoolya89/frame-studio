@@ -173,6 +173,8 @@ class Handler(BaseHTTPRequestHandler):
             return None, ('Unknown script mode.', 400)
         if request.get('style', 'auto') not in STYLES:
             return None, ('Unknown video art style.', 400)
+        if request.get('shape', 'wide') not in ('wide', 'vertical'):
+            return None, ('Unknown video shape.', 400)
         if request.get('provider') != 'google-gemini':
             return None, ('Only the Google Gemini provider is configured.', 400)
         if not re.fullmatch(r'[a-f0-9-]{1,36}', request.get('session_id', '')):
@@ -287,7 +289,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_path(ROOT / 'sample.mp4', 'video/mp4')
         if route in ('/examples/potter.html', '/examples/ticket.html'):
             return self.send_bytes(illustrated_example(Path(route).stem).encode(), 'text/html; charset=utf-8')
-        if route in ('/examples/styles/painting.jpg', '/examples/styles/abstract.jpg', '/examples/styles/paper-cut.jpg', '/examples/styles/informative.jpg', '/examples/styles/neon.jpg'):
+        if route in ('/examples/styles/painting.jpg', '/examples/styles/abstract.jpg', '/examples/styles/paper-cut.jpg', '/examples/styles/informative.jpg', '/examples/styles/neon.jpg', '/examples/styles/stick-figure.jpg'):
             return self.send_path(ROOT / route.lstrip('/'), 'image/jpeg')
         examples = {
             '/examples/ticket-script.json': ('ticket/timeline.json', 'application/json'),
@@ -319,7 +321,7 @@ class Handler(BaseHTTPRequestHandler):
             if job is None:
                 return self.send_json({'error': 'Unknown or expired job ID.'}, 404)
             data = public_job(job, full=True)
-            data['settings'] = {key: job['payload'][key] for key in ('voice', 'music', 'sfx', 'style', 'script_mode', 'topic') if key in job['payload']}
+            data['settings'] = {key: job['payload'][key] for key in ('voice', 'music', 'sfx', 'style', 'script_mode', 'topic', 'duration_seconds', 'shape') if key in job['payload']}
             if job['kind'] == 'generate':
                 data['latest_render_id'] = JOBS.latest_render(job_id)
                 data['playable_render_id'] = next((rid for rid in JOBS.completed_renders(job_id)

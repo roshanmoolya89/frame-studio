@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from .render import RenderError, render_video, validate_animation
-from .timeline import Timeline, TimelineError, parse_inline, parse_json
+from .timeline import Timeline, TimelineError, parse_inline, parse_sized
 from .sound import MOODS, SoundError, mix_soundtrack
 from .tts import TTSUnavailable, _wav_duration_ms, assemble_audio, available_voices, measure_cues, tts_engine
 
@@ -26,7 +26,7 @@ def _read_sources(html: str, script: str, script_format: str, job_dir: Path) -> 
     if not isinstance(script, str) or not script.strip():
         raise PipelineError("Enter cue data in JSON or Inline format.")
     try:
-        timeline = parse_json(script) if script_format == "json" else parse_inline(script)
+        timeline = parse_sized(script) if script_format == "json" else parse_inline(script)
     except TimelineError as error:
         raise PipelineError(str(error)) from error
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -121,9 +121,9 @@ def _verify_output(path: Path, timeline: Timeline, ffprobe: str) -> None:
     video = next((stream for stream in data["streams"] if stream["codec_type"] == "video"), None)
     audio = next((stream for stream in data["streams"] if stream["codec_type"] == "audio"), None)
     if not video or (video["codec_name"], video["width"], video["height"], video["r_frame_rate"]) != (
-        "h264", 1080, 1920, "30/1"
+        "h264", timeline.width, timeline.height, "30/1"
     ):
-        raise PipelineError("Encoded video failed the required H.264, 1080x1920, 30 fps check.")
+        raise PipelineError(f"Encoded video failed the required H.264, {timeline.width}x{timeline.height}, 30 fps check.")
     if not audio or audio["codec_name"] != "aac":
         raise PipelineError("Encoded audio failed the AAC verification.")
     if abs(float(video['duration']) - float(audio['duration'])) > 1 / timeline.fps + 0.000001:

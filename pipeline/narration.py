@@ -20,6 +20,9 @@ from types import SimpleNamespace
 from .timeline import Cue, Timeline, Word, parse_json
 
 
+MAX_READING_MS = 120_000
+
+
 class ReadingLengthError(ValueError):
     """The source must change to fit the duration constraints."""
 
@@ -89,9 +92,14 @@ def align_cues(bottom, spoken, audio_ms):
     return result
 
 
-def retime(timeline, timed_bottom, duration):
-    if duration > 120_000:
-        raise ReadingLengthError("The reading exceeds two minutes. Split the source into two videos.")
+def _check_length(duration, limit_ms):
+    if duration > limit_ms:
+        limit = "two" if limit_ms == MAX_READING_MS else f"{limit_ms / 60_000:g}"
+        raise ReadingLengthError(f"The reading exceeds {limit} minutes. Split the source into two videos.")
+
+
+def retime(timeline, timed_bottom, duration, limit_ms=MAX_READING_MS):
+    _check_length(duration, limit_ms)
     bottom = [c for c in timeline.cues if c.track == "bottom"]
     top = [c for c in timeline.cues if c.track == "top"]
     starts = []
@@ -103,10 +111,11 @@ def retime(timeline, timed_bottom, duration):
         starts.append(max(starts[-1] + 1, timed_bottom[target].start_ms - 300) if starts else 0)
     ends = starts[1:] + [duration]
     headings = [Cue(c.id, c.track, a, b, c.text) for c, a, b in zip(top, starts, ends)]
-    return parse_json(Timeline(duration, 1080, 1920, 30, tuple(headings + timed_bottom)).canonical_json())
+    size = (timeline.width, timeline.height)
+    return parse_json(Timeline(duration, *size, 30, tuple(headings + timed_bottom)).canonical_json(), size)
 
 
-def local_reading(timeline, voice, job_dir, cache, rate):
+def local_reading(timeline, voice, job_dir, cache, rate, limit_ms=MAX_READING_MS):
     from .tts import synthesize, assemble_audio
 
     cursor = 200
@@ -116,14 +125,15 @@ def local_reading(timeline, voice, job_dir, cache, rate):
         paths[cue.id] = path
         bottom.append(Cue(cue.id, "bottom", cursor, cursor + length, cue.text, phrase_only=True))
         cursor += length + 450
-    result = retime(timeline, bottom, cursor + 400)
+    result = retime(timeline, bottom, cursor + 400, limit_ms)
     job_dir.mkdir(parents=True, exist_ok=True)
     assemble_audio(result.cues, paths, result.duration_ms, job_dir / "narration.wav")
     return result
 
 
 def create_narration(
-    timeline: Timeline, voice: str, job_dir: Path, *, source=None, api_key=None, metrics=None
+    timeline: Timeline, voice: str, job_dir: Path, *, source=None, api_key=None, metrics=None,
+    limit_ms=MAX_READING_MS, tail_ms=900
 ) -> Timeline:
     from google import genai
 
@@ -198,12 +208,11 @@ def create_narration(
             if source is None and audio_ms < 42_000:
                 raise ReadingLengthError("The adapted reading is under 42 seconds. Write a fuller script.")
             duration = (
-                audio_ms + 900
+                audio_ms + tail_ms
                 if source is not None
                 else max(45000, math.ceil((audio_ms + 900) / 1000) * 1000)
             )
-            if duration > 120000:
-                raise ReadingLengthError("The reading exceeds two minutes. Split the source into two videos.")
+            _check_length(duration, limit_ms)
 
             if marks.exists():
                 annotations = json.loads(marks.read_text())
@@ -227,7 +236,7 @@ def create_narration(
                     if a.type == "word_info"
                 ]
             cues = align_cues(bottom, [SimpleNamespace(**a) for a in annotations], audio_ms)
-            result = retime(timeline, cues, duration)
+            result = retime(timeline, cues, duration, limit_ms)
             if not marks.exists():
                 staging = Path(tmp) / "marks.json"
                 staging.write_text(json.dumps(annotations))
